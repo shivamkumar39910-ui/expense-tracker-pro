@@ -23,12 +23,21 @@ import db_engine
 
 # High-performance in-memory forecast cache (60s TTL)
 _forecast_cache: Dict[Tuple[int, str], Tuple[float, Dict[str, Any]]] = {}
+_user_data_epoch: Dict[int, int] = {}
+
+
+def get_user_data_epoch(user_id: int) -> int:
+    """Monotonic per-user mutation counter so AI/forecast caches stay coherent with writes."""
+    return _user_data_epoch.get(int(user_id), 0)
+
 
 def invalidate_forecast_cache(user_id: int):
-    """Invalidates cached forecast for a user on transaction create/edit/delete."""
-    keys_to_del = [k for k in _forecast_cache if k[0] == user_id]
+    """Invalidates cached forecast and increments mutation epoch on writes."""
+    uid = int(user_id)
+    keys_to_del = [k for k in _forecast_cache if k[0] == uid]
     for k in keys_to_del:
         _forecast_cache.pop(k, None)
+    _user_data_epoch[uid] = _user_data_epoch.get(uid, 0) + 1
 
 def to_decimal(val) -> Decimal:
     """Safely converts an integer, float, or string to Decimal with 2 decimal places."""

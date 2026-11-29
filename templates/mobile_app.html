@@ -25,7 +25,7 @@
   <meta property="og:image" content="https://expense-tracker-pro-ecl2.onrender.com/static/icons/icon-512.png">
   <meta property="og:url" content="https://expense-tracker-pro-ecl2.onrender.com/">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="app-shell-version" content="v7.1">
+  <meta name="app-shell-version" content="v7.2">
 
   <!-- Instant Synchronous PWA Standalone Detection (Zero-Flicker) -->
   <script>
@@ -2357,6 +2357,10 @@
     }
     .ai-typing-dots span:nth-child(2) { animation-delay: 0.2s; }
     .ai-typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes aiPopIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
     .ai-chat-bubble-bot {
       background: var(--bg-card-subtle);
       color: var(--text-primary);
@@ -2368,6 +2372,7 @@
       line-height: 1.55;
       box-shadow: 0 2px 8px rgba(0,0,0,0.06);
       word-break: break-word;
+      animation: aiPopIn 0.16s ease-out;
     }
     body.theme-light .ai-chat-bubble-bot {
       background: #FFFFFF !important;
@@ -6134,15 +6139,15 @@
             window.location.reload();
           }
         };
-        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_1'));
+        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_2'));
         navigator.serviceWorker.addEventListener('message', (evt) => {
-          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.1-cache') {
-            triggerSwUpgradeReload('v7_1');
+          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.2-cache') {
+            triggerSwUpgradeReload('v7_2');
           } else if (evt.data && evt.data.type === 'SW_HTML_UPDATED' && evt.data.version) {
             triggerSwUpgradeReload(evt.data.version);
           }
         });
-        navigator.serviceWorker.register('/static/service-worker.js?v=7.1').then(reg => {
+        navigator.serviceWorker.register('/static/service-worker.js?v=7.2').then(reg => {
           reg.update();
         }).catch(() => {});
       }
@@ -15537,9 +15542,14 @@
       stream.scrollTop = stream.scrollHeight;
     }
 
+    let _lastAiPrewarmTs = 0;
     function openAiChatModal() {
       triggerHaptic('light');
       hydrateAiChatStreamIfNeeded();
+      if (navigator.onLine && (Date.now() - _lastAiPrewarmTs > 30000)) {
+        _lastAiPrewarmTs = Date.now();
+        try { fetch('/health', { cache: 'no-store' }).catch(() => {}); } catch (e) {}
+      }
       document.body.classList.add('chat-open', 'sheet-open');
       hideFloatingAiBtn();
       const bd = document.getElementById('aiChatBackdrop');
@@ -15831,8 +15841,11 @@
       }
     }
 
+    let _aiRequestInFlight = false;
     async function sendAiChatMessage(customText = null) {
+      if (_aiRequestInFlight) return;
       const input = document.getElementById('aiChatInput');
+      const sendBtn = document.getElementById('btnSendAiChat');
       const text = customText !== null ? customText.trim() : (input ? input.value.trim() : '');
       if (!text) return;
       if (input) input.value = '';
@@ -15848,11 +15861,27 @@
       stream.appendChild(renderAiUserBubble(text));
       stream.scrollTop = stream.scrollHeight;
 
-      const historySnapshot = aiConversationHistory.slice(-10).map(m => ({ role: m.role, content: m.content }));
+      const historySnapshot = aiConversationHistory.slice(-6).map(m => ({ role: m.role, content: String(m.content || '').slice(0, 450) }));
       aiConversationHistory.push({ role: 'user', content: text });
       saveAiChatHistoryToStorage();
 
-      // 2. Append ChatGPT-style Animated Typing Indicator (clean dots only, zero thinking text)
+      if (!navigator.onLine) {
+        const offlineData = {
+          reply: "Aap abhi offline lag rahe ho — internet connect hote hi main live data ke saath reply karunga!",
+          spoken_text: "Abhi aap offline hain.",
+          followup_chips: ["Today's spend?", "Budget status?"]
+        };
+        aiConversationHistory.push({ role: 'assistant', content: offlineData.reply, meta: offlineData });
+        saveAiChatHistoryToStorage();
+        stream.appendChild(renderAiBotMessage(offlineData, true));
+        stream.scrollTop = stream.scrollHeight;
+        return;
+      }
+
+      // 2. Append ChatGPT-style Animated Typing Indicator (clean dots only)
+      _aiRequestInFlight = true;
+      if (sendBtn) { sendBtn.disabled = true; sendBtn.style.opacity = '0.55'; }
+
       const thinkingBubble = document.createElement('div');
       thinkingBubble.id = 'aiThinkingIndicator';
       thinkingBubble.style.cssText = 'background:var(--bg-card-subtle); color:var(--text-muted); border:1px solid var(--border-card); align-self:flex-start; border-radius:14px 14px 14px 4px; padding:12px 14px; font-size:12px; display:flex; align-items:center;';
@@ -15890,6 +15919,9 @@
         };
         stream.appendChild(renderAiBotMessage(errData, true));
         stream.scrollTop = stream.scrollHeight;
+      } finally {
+        _aiRequestInFlight = false;
+        if (sendBtn) { sendBtn.disabled = false; sendBtn.style.opacity = '1'; }
       }
     }
 

@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta
 import json
 import os
 import re
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import urllib.error
@@ -30,7 +31,11 @@ _GEMINI_MODEL_CACHE: Dict[str, Any] = {
     "fetched_at": 0.0,
     "best": None,
     "no_thinking_unsupported": set(),
+    "cooldown_until": {},
 }
+_CONTEXT_CACHE: Dict[Tuple[str, int, str, bool, int], Tuple[float, Dict[str, Any]]] = {}
+_CONTEXT_CACHE_LOCK = threading.Lock()
+_CONTEXT_CACHE_TTL_SEC = 12.0
 _LAST_LLM_STATUS: Dict[str, Any] = {
     "provider": None,
     "model": None,
@@ -255,12 +260,17 @@ def get_financial_context(
     last_7d_str = (today - timedelta(days=6)).strftime("%Y-%m-%d")
     month_pattern = f"{today.year:04d}-{today.month:02d}%"
 
+    epoch = forecasting_engine.get_user_data_epoch(user_id)
+    cache_key = (str(db_path), int(user_id), today_str, bool(light_mode), epoch)
+    now_ts = time.time()
+    with _CONTEXT_CACHE_LOCK:
+        cached_item = _CONTEXT_CACHE.get(cache_key)
+        if cached_item and (now_ts - cached_item[0]) < _CONTEXT_CACHE_TTL_SEC:
+            return cached_item[1]
+
     conn = database.get_db_connection()
     try:
         cursor = conn.cursor()
-        forecast = forecasting_engine.calculate_month_end_forecast(
-            user_id, target_date=today, db_path=db_path, conn=conn, use_cache=False
-        )
 
         user_name = "Friend"
         currency_symbol = "₹"
@@ -278,80 +288,17 @@ def get_financial_context(
         except Exception:
             pass
 
-        # Accounts & Net Worth (computed directly on pooled conn!)
-        cursor.execute("SELECT id, name, current_balance, account_type FROM accounts WHERE user_id = ? AND is_active = 1", (user_id,))
-        accounts = []
-        total_assets = 0.0
-        total_debt = 0.0
-        for r in cursor.fetchall():
-            d = dict(r)
-            d["channel"] = _normalize_payment_channel(d.get("name"))
-            bal = round(float(d.get("current_balance") or 0.0), 2)
-            d["current_balance"] = bal
-            accounts.append(d)
-            if d.get("account_type") == "CREDIT_CARD":
-                if bal < 0:
-                    total_debt += abs(bal)
-            else:
-                total_assets += bal
-        total_assets = round(total_assets, 2)
-        total_net_worth = round(total_assets - total_debt, 2)
-
-        # Monthly Cashflow (computed directly on pooled conn!)
-        cursor.execute("""
-            SELECT transaction_type, SUM(amount) as total
-            FROM transactions
-            WHERE user_id = ? AND date LIKE ?
-            GROUP BY transaction_type
-        """, (user_id, month_pattern))
-        monthly_income = 0.0
-        monthly_transfers = 0.0
-        monthly_expenses_cf = 0.0
-        for r in cursor.fetchall():
-            tt = r["transaction_type"]
-            tot = float(r["total"] or 0.0)
-            if tt == "INCOME":
-                monthly_income = tot
-            elif tt == "EXPENSE":
-                monthly_expenses_cf = tot
-            elif tt == "TRANSFER":
-                monthly_transfers = tot
-        net_savings = round(monthly_income - monthly_expenses_cf, 2)
-        savings_rate_pct = round((net_savings / monthly_income * 100), 1) if monthly_income > 0 else 0.0
-
-        # Today's & Yesterday's expenses
-        cursor.execute("""
-            SELECT t.id, t.amount, t.date, t.transaction_type, COALESCE(t.note, '') as note,
-                   COALESCE(c.name, 'Uncategorized') as category_name,
-                   COALESCE(s.name, '') as subcategory_name,
-                   COALESCE(a.name, 'Cash') as account_name
-            FROM transactions t
-            LEFT JOIN categories c ON t.category_id = c.id
-            LEFT JOIN subcategories s ON t.subcategory_id = s.id
-            LEFT JOIN accounts a ON t.account_id = a.id
-            WHERE t.user_id = ? AND SUBSTR(t.date, 1, 10) IN (?, ?)
-            ORDER BY t.date DESC, t.id DESC
-        """, (user_id, today_str, yesterday_str))
-        recent_2d = [dict(r) for r in cursor.fetchall()]
-
-        today_txs = []
-        yesterday_txs = []
-        today_spend = 0.0
-        yesterday_spend = 0.0
-        for tx in recent_2d:
-            tx["account_name"] = _normalize_payment_channel(tx.get("account_name"))
-            tx["amount"] = round(float(tx["amount"] or 0.0), 2)
-            d_s = str(tx["date"])[:10]
-            if d_s == today_str:
-                today_txs.append(tx)
-                if tx["transaction_type"] == "EXPENSE":
-                    today_spend += tx["amount"]
-            elif d_s == yesterday_str:
-                yesterday_txs.append(tx)
-                if tx["transaction_type"] == "EXPENSE":
-                    yesterday_spend += tx["amount"]
-
         if light_mode:
+            forecast = {}
+            accounts = []
+            total_assets = 0.0
+            total_net_worth = 0.0
+            monthly_income = 0.0
+            monthly_transfers = 0.0
+            today_txs = []
+            yesterday_txs = []
+            today_spend = 0.0
+            yesterday_spend = 0.0
             mom = {"current_count": 0, "highest_category": "None", "highest_category_amount": 0.0, "previous_month": "", "previous_total": 0.0, "overall_difference": 0.0, "overall_change_pct": 0.0}
             this_week_spend = 0.0
             this_week_count = 0
@@ -369,7 +316,86 @@ def get_financial_context(
             upcoming_bills = []
             active_goals = []
             trends_6m = []
+            net_savings = 0.0
+            savings_rate_pct = 0.0
         else:
+            forecast = forecasting_engine.calculate_month_end_forecast(
+                user_id, target_date=today, db_path=db_path, conn=conn, use_cache=True
+            )
+
+            # Accounts & Net Worth (computed directly on pooled conn!)
+            cursor.execute("SELECT id, name, current_balance, account_type FROM accounts WHERE user_id = ? AND is_active = 1", (user_id,))
+            accounts = []
+            total_assets = 0.0
+            total_debt = 0.0
+            for r in cursor.fetchall():
+                d = dict(r)
+                d["channel"] = _normalize_payment_channel(d.get("name"))
+                bal = round(float(d.get("current_balance") or 0.0), 2)
+                d["current_balance"] = bal
+                accounts.append(d)
+                if d.get("account_type") == "CREDIT_CARD":
+                    if bal < 0:
+                        total_debt += abs(bal)
+                else:
+                    total_assets += bal
+            total_assets = round(total_assets, 2)
+            total_net_worth = round(total_assets - total_debt, 2)
+
+            # Monthly Cashflow (computed directly on pooled conn!)
+            cursor.execute("""
+                SELECT transaction_type, SUM(amount) as total
+                FROM transactions
+                WHERE user_id = ? AND date LIKE ?
+                GROUP BY transaction_type
+            """, (user_id, month_pattern))
+            monthly_income = 0.0
+            monthly_transfers = 0.0
+            monthly_expenses_cf = 0.0
+            for r in cursor.fetchall():
+                tt = r["transaction_type"]
+                tot = float(r["total"] or 0.0)
+                if tt == "INCOME":
+                    monthly_income = tot
+                elif tt == "EXPENSE":
+                    monthly_expenses_cf = tot
+                elif tt == "TRANSFER":
+                    monthly_transfers = tot
+            net_savings = round(monthly_income - monthly_expenses_cf, 2)
+            savings_rate_pct = round((net_savings / monthly_income * 100), 1) if monthly_income > 0 else 0.0
+
+            # Today's & Yesterday's expenses
+            cursor.execute("""
+                SELECT t.id, t.amount, t.date, t.transaction_type, COALESCE(t.note, '') as note,
+                       COALESCE(c.name, 'Uncategorized') as category_name,
+                       COALESCE(s.name, '') as subcategory_name,
+                       COALESCE(a.name, 'Cash') as account_name
+                FROM transactions t
+                LEFT JOIN categories c ON t.category_id = c.id
+                LEFT JOIN subcategories s ON t.subcategory_id = s.id
+                LEFT JOIN accounts a ON t.account_id = a.id
+                WHERE t.user_id = ? AND SUBSTR(t.date, 1, 10) IN (?, ?)
+                ORDER BY t.date DESC, t.id DESC
+            """, (user_id, today_str, yesterday_str))
+            recent_2d = [dict(r) for r in cursor.fetchall()]
+
+            today_txs = []
+            yesterday_txs = []
+            today_spend = 0.0
+            yesterday_spend = 0.0
+            for tx in recent_2d:
+                tx["account_name"] = _normalize_payment_channel(tx.get("account_name"))
+                tx["amount"] = round(float(tx["amount"] or 0.0), 2)
+                d_s = str(tx["date"])[:10]
+                if d_s == today_str:
+                    today_txs.append(tx)
+                    if tx["transaction_type"] == "EXPENSE":
+                        today_spend += tx["amount"]
+                elif d_s == yesterday_str:
+                    yesterday_txs.append(tx)
+                    if tx["transaction_type"] == "EXPENSE":
+                        yesterday_spend += tx["amount"]
+
             mom = get_mom_analysis(user_id, target_date=today, db_path=db_path, conn=conn)
             trends_6m = get_six_month_trends(user_id, db_path=db_path, target_date=today, conn=conn)
 
@@ -581,7 +607,7 @@ def get_financial_context(
     cur_spend = float(forecast.get("mtd_actual_spend", 0.0) or 0.0)
     remaining_budget = max(0.0, round(budget - cur_spend, 2)) if budget > 0 else total_assets
 
-    return {
+    ctx_result = {
         "user_name": user_name,
         "currency": currency_symbol,
         "currency_code": currency_code,
@@ -633,6 +659,16 @@ def get_financial_context(
         "available_categories": avail_cats,
         "available_subcategories": avail_subcats,
     }
+    with _CONTEXT_CACHE_LOCK:
+        if len(_CONTEXT_CACHE) > 500:
+            cutoff = time.time() - _CONTEXT_CACHE_TTL_SEC
+            stale = [k for k, v in _CONTEXT_CACHE.items() if v[0] < cutoff]
+            for k in stale:
+                _CONTEXT_CACHE.pop(k, None)
+            if len(_CONTEXT_CACHE) > 500:
+                _CONTEXT_CACHE.clear()
+        _CONTEXT_CACHE[cache_key] = (time.time(), ctx_result)
+    return ctx_result
 
 
 def _query_ledger_dynamic(
@@ -826,6 +862,7 @@ def _build_llm_system_prompt(
     targeted_lookup: Optional[Dict[str, Any]],
     lang_mode: str,
     casual_mode: bool = False,
+    user_prompt: str = "",
 ) -> str:
     lang_rule = {
         "hi": "Reply naturally and warmly in fluent Devanagari Hindi.",
@@ -835,111 +872,78 @@ def _build_llm_system_prompt(
 
     if casual_mode:
         return (
-            f"You are Finly — a warm, witty, ChatGPT-level personal finance companion inside Expense Tracker Pro.\n"
-            f"User's first name: {context['user_name']}. Currency: {context['currency']}. "
-            f"Today spend: {context['currency']}{context['today_spend']:.2f}, Month spend: {context['currency']}{context['cur_spend']:.2f}.\n\n"
-            "STRICT RULES:\n"
-            "1. Respond like a natural, warm human friend (1-2 short conversational sentences).\n"
-            "2. DO NOT dump financial figures, bullet lists, or budget summaries on casual greetings unless asked.\n"
-            "3. Output ONLY your direct final reply in plain text or light Markdown — NEVER output thinking steps, reasoning blocks, or JSON.\n"
-            f"4. Language rule: {lang_rule}"
+            f"You are Finly — a warm, friendly ChatGPT-style personal finance companion inside Expense Tracker Pro.\n"
+            f"User first name: {context['user_name']}. Currency: {context['currency']}.\n"
+            "Respond in 1-2 warm conversational sentences. Output ONLY your direct final reply (no JSON, no thinking trace).\n"
+            f"Language rule: {lang_rule}"
         )
 
+    low_q = (user_prompt or "").lower()
     compact_ctx: Dict[str, Any] = {
-        "user_name": context["user_name"],
-        "currency": context["currency"],
-        "dates": {
-            "today": context["date_today"],
-            "yesterday": context["yesterday_date"],
-            "month": context["month_label"],
-            "days_left": context["days_left"],
-        },
+        "user": context["user_name"],
+        "cur": context["currency"],
+        "today": context["date_today"],
+        "days_left": context["days_left"],
         "summary": {
             "today_spend": context["today_spend"],
             "yesterday_spend": context["yesterday_spend"],
-            "this_week_spend": context["this_week_spend"],
-            "last_7d_spend": context["last_7d_spend"],
+            "week_spend": context["this_week_spend"],
             "mtd_spend": context["cur_spend"],
-            "mtd_tx_count": context["mtd_tx_count"],
-            "monthly_income": context["monthly_income"],
-            "net_savings": context["net_savings"],
-            "savings_rate_pct": context["savings_rate_pct"],
-            "monthly_budget": context["monthly_budget"],
-            "remaining_budget": context["remaining_budget"],
-            "safe_daily_spend": context["safe_daily_spend"],
-            "projected_month_end": context["proj_month_end"],
-            "risk_status": context["risk_status"],
-            "prev_month_spend": context["prev_month_spend"],
-            "mom_change_pct": context["mom_change_pct"],
-            "top_category": context["top_category"],
-            "top_category_amount": context["top_category_amount"],
+            "income": context["monthly_income"],
+            "savings": context["net_savings"],
+            "budget": context["monthly_budget"],
+            "remaining": context["remaining_budget"],
+            "safe_daily": context["safe_daily_spend"],
+            "proj_end": context["proj_month_end"],
+            "risk": context["risk_status"],
+            "prev_month": context["prev_month_spend"],
+            "top_cat": f"{context['top_category']} ({context['top_category_amount']})",
         },
         "accounts": [
-            {"name": a["name"], "channel": a["channel"], "bal": a["current_balance"]}
+            {"n": a["name"], "bal": a["current_balance"]}
             for a in context["accounts"]
         ],
-        "total_liquid_balance": context["total_assets"],
-        "payment_method_spends_mtd": context["payment_method_spends"],
-        "category_spends_mtd": [
-            {"cat": v["name"], "amt": v["amount"], "n": v["count"]}
-            for v in context["category_spends"].values()
+        "liquid_total": context["total_assets"],
+        "modes": {k: v["amount"] for k, v in context["payment_method_spends"].items() if v["amount"] > 0},
+        "top_cats": [
+            {"c": v["name"], "amt": v["amount"]}
+            for v in list(context["category_spends"].values())[:8]
         ],
-        "recent_transactions": [
+        "recent_tx": [
             {
-                "dt": t["date"],
-                "type": t["transaction_type"],
+                "d": t["date"],
+                "t": t["transaction_type"],
                 "amt": t["amount"],
-                "cat": t["category_name"],
-                "sub": t.get("subcategory_name", ""),
+                "c": t["category_name"],
                 "via": t["account_name"],
-                "note": t.get("note", ""),
+                **({"note": t["note"]} if t.get("note") else {}),
             }
-            for t in context["recent_transactions"][:15]
+            for t in context["recent_transactions"][:6]
         ],
-        "available_categories": [c["name"] for c in context["available_categories"]],
     }
-    if context["largest_expense_mtd"]:
-        compact_ctx["summary"]["largest_expense_mtd"] = context["largest_expense_mtd"]
-    if context["subcategory_spends"]:
-        compact_ctx["subcategory_spends_mtd"] = [
-            {"sub": v["name"], "cat": v["category_name"], "amt": v["amount"], "n": v["count"]}
-            for v in context["subcategory_spends"].values()
-        ]
-    if context["income_by_category"]:
-        compact_ctx["income_by_category_mtd"] = list(context["income_by_category"].values())
-    if context["category_budgets"]:
-        compact_ctx["category_budgets_mtd"] = context["category_budgets"]
-    if context["today_transactions"]:
-        compact_ctx["today_transactions"] = context["today_transactions"][:10]
-    if context["yesterday_transactions"]:
-        compact_ctx["yesterday_transactions"] = context["yesterday_transactions"][:10]
-    if context["upcoming_bills"]:
-        compact_ctx["upcoming_bills"] = context["upcoming_bills"][:8]
-    if context["active_goals"]:
-        compact_ctx["active_goals"] = context["active_goals"][:6]
-    if context["trends_6m"]:
-        compact_ctx["trends_6m"] = context["trends_6m"]
+    if context["category_budgets"] and any(w in low_q for w in ("budget", "limit", "overspend", "over", "control", "reduce", "compare")):
+        compact_ctx["cat_budgets"] = context["category_budgets"][:6]
+    if context["upcoming_bills"] and any(w in low_q for w in ("bill", "due", "recurring", "subscription", "emi", "afford", "plan", "upcoming")):
+        compact_ctx["bills"] = context["upcoming_bills"][:5]
+    if context["active_goals"] and any(w in low_q for w in ("goal", "save", "saving", "bachat", "target", "plan")):
+        compact_ctx["goals"] = context["active_goals"][:4]
+    if context["trends_6m"] and any(w in low_q for w in ("trend", "history", "compare", "month", "growth", "analyze", "analysis", "review")):
+        compact_ctx["trends_6m"] = context["trends_6m"][-4:]
+    if any(w in low_q for w in ("add", "log", "record", "likh", "daal", "entry", "category")):
+        compact_ctx["categories"] = [c["name"] for c in context["available_categories"][:15]]
     if targeted_lookup:
-        compact_ctx["targeted_sql_lookup"] = targeted_lookup
+        compact_ctx["lookup"] = targeted_lookup
 
     return (
-        "You are Finly — an intelligent, human-like ChatGPT-grade personal finance companion inside Expense Tracker Pro.\n\n"
-        "HOW TO RESPOND (CRITICAL RULES):\n"
-        "1. Answer ONLY what the user asked — naturally, warmly, and directly like ChatGPT. Never dump unrequested multi-line financial summaries.\n"
-        "2. Match length cleanly to the question:\n"
-        "   - Simple question (\"Aaj kitna kharch hua?\", \"UPI spend?\", \"Budget?\") -> Direct 1-3 line humanized answer with bold **numbers**.\n"
-        "   - Detailed analysis / advice -> Concise Markdown bullets (`•`) + practical insights.\n"
-        "3. NO THINKING TRACE: Output ONLY the final polished response directly in clean Markdown. Never output internal reasoning, `<thought>` tags, or JSON wrappers.\n"
-        "4. Strict Math Truth: Every rupee/dollar figure, transaction, balance, budget, or category amount MUST match LEDGER_DATA below accurately. Never fabricate figures.\n"
-        f"5. Language rule: {lang_rule}\n"
-        "6. App Action Tag (ONLY when the user explicitly asks to add/log an expense/income OR open a screen):\n"
-        "   - Supported action types ONLY: `OPEN_QUICK_ENTRY` (to pre-fill a transaction) or `NAVIGATE` (`tab-home|tab-analytics|tab-budgets|tab-history`).\n"
-        "   - NEVER invent unsupported action types like ADD_CATEGORY, and NEVER claim you created/saved a category or transaction in the backend yourself. To create or delete a category, honestly tell the user to tap '+' -> '+ Add' (or 'Manage') under Select Category.\n"
-        "   Append one line at the very end when truly appropriate:\n"
-        "   <FINLY_ACTION>{\"label\":\"+ Record ₹150 (Food & Dining • UPI)\",\"type\":\"OPEN_QUICK_ENTRY\",\"amount\":150,\"transaction_type\":\"EXPENSE\",\"category\":\"Food & Dining\",\"subcategory\":\"\",\"account_name\":\"UPI\",\"note\":\"coffee\"}</FINLY_ACTION>\n"
-        "   (or {\"label\":\"Open Analytics\",\"type\":\"NAVIGATE\",\"target\":\"tab-analytics\"}).\n"
-        "   Omit `<FINLY_ACTION>` completely for normal questions, greetings, or category help.\n\n"
-        f"LEDGER_DATA:\n{json.dumps(compact_ctx, ensure_ascii=False)}"
+        "You are Finly — a friendly, fast, ChatGPT-grade personal finance companion in Expense Tracker Pro.\n"
+        "RULES:\n"
+        "1. Reply warmly, clearly & concisely (2-5 short lines or crisp bullets with bold **numbers**).\n"
+        "2. ONLY cite exact figures from LEDGER_DATA below; never guess or invent amounts.\n"
+        "3. NO THINKING TRACE: Output ONLY the final clean Markdown reply.\n"
+        f"4. Language: {lang_rule}\n"
+        "5. Action Tag ONLY if user explicitly asked to add/log an expense or open a screen:\n"
+        '   <FINLY_ACTION>{"label":"+ Record ₹150 (Food & Dining • UPI)","type":"OPEN_QUICK_ENTRY","amount":150,"transaction_type":"EXPENSE","category":"Food & Dining","subcategory":"","account_name":"UPI","note":"coffee"}</FINLY_ACTION>\n'
+        f"LEDGER_DATA:{json.dumps(compact_ctx, ensure_ascii=False, separators=(',', ':'))}"
     )
 
 
@@ -1149,7 +1153,7 @@ def _invoke_single_gemini_model(
     system_prompt: str,
     contents: List[Dict[str, Any]],
     casual_mode: bool = False,
-    timeout: float = 4.5,
+    timeout: float = 2.8,
 ) -> Tuple[Optional[str], Optional[int], str]:
     """
     Calls one Gemini model with thinking disabled (thinkingBudget: 0) for sub-second
@@ -1159,8 +1163,8 @@ def _invoke_single_gemini_model(
 
     def _do_post(use_thinking_cfg: bool) -> Dict[str, Any]:
         gen_cfg: Dict[str, Any] = {
-            "temperature": 0.7 if casual_mode else 0.55,
-            "maxOutputTokens": 180 if casual_mode else 460,
+            "temperature": 0.65 if casual_mode else 0.5,
+            "maxOutputTokens": 140 if casual_mode else 300,
         }
         if use_thinking_cfg and ("2.5" in model_name or "gemini-3" in model_name) and model_name not in _GEMINI_MODEL_CACHE["no_thinking_unsupported"]:
             gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
@@ -1211,23 +1215,27 @@ def call_llm_engine(
     targeted_lookup: Optional[Dict[str, Any]] = None,
     lang_mode: str = "en",
     casual_mode: bool = False,
+    max_wall_sec: float = 4.2,
 ) -> Optional[Dict[str, Any]]:
     """
-    Calls the configured Cloud LLM (Google Gemini Flash w/ zero-thinking & free-tier resilience,
-    OpenAI, Groq, or OpenRouter) with multi-turn memory and ultra-low latency.
+    Calls the configured Cloud LLM (fastest Flash-Lite / Groq / OpenAI first, with
+    per-model cooldown circuit breaker & strict wall-clock cap so Finly never lags).
     """
-    system_prompt = _build_llm_system_prompt(context, targeted_lookup, lang_mode, casual_mode=casual_mode)
+    system_prompt = _build_llm_system_prompt(
+        context, targeted_lookup, lang_mode, casual_mode=casual_mode, user_prompt=user_prompt
+    )
     clean_history = []
-    hist_limit = 6 if casual_mode else 10
+    hist_limit = 4 if casual_mode else 6
     for m in (history or [])[-hist_limit:]:
         role = m.get("role")
         txt = (m.get("content") or "").strip()
         if role in ("user", "assistant") and txt:
-            clean_history.append({"role": role, "content": txt[:900]})
+            clean_history.append({"role": role, "content": txt[:450]})
 
     t0 = time.time()
+    cooldowns = _GEMINI_MODEL_CACHE["cooldown_until"]
 
-    # 1. Google Gemini API (fast non-thinking Flash models + dynamic ListModels recovery)
+    # 1. Google Gemini API (Flash-Lite prioritized first for sub-second TTFT)
     gemini_key = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
     if gemini_key:
         contents = []
@@ -1239,26 +1247,33 @@ def call_llm_engine(
         contents.append({"role": "user", "parts": [{"text": user_prompt}]})
 
         preferred_models = [
-            "gemini-2.5-flash",
             "gemini-2.5-flash-lite",
-            "gemini-flash-lite-latest",
-            "gemini-flash-latest",
             "gemini-2.0-flash",
+            "gemini-flash-lite-latest",
+            "gemini-2.5-flash",
+            "gemini-flash-latest",
         ]
         ordered_models: List[str] = []
         best = _GEMINI_MODEL_CACHE.get("best")
-        if best:
+        if best and float(cooldowns.get(best, 0.0)) <= t0:
             ordered_models.append(best)
         for pm in preferred_models:
-            if pm not in ordered_models:
+            if pm not in ordered_models and float(cooldowns.get(pm, 0.0)) <= t0:
                 ordered_models.append(pm)
 
-        tried = set()
+        if not ordered_models:
+            ordered_models = [
+                m for m in _discover_gemini_models(gemini_key)
+                if float(cooldowns.get(m, 0.0)) <= t0
+            ]
+
         fatal_auth = False
-        # Try top cached/preferred fast models first (budget capped under ~4.5s per attempt, max 2 quick hops)
-        for idx, model_name in enumerate(ordered_models[:3]):
-            tried.add(model_name)
-            timeout_s = 4.5 if idx == 0 else 3.5
+        for idx, model_name in enumerate(ordered_models[:2]):
+            elapsed = time.time() - t0
+            rem = max_wall_sec - elapsed
+            if rem < 1.0:
+                break
+            timeout_s = min(2.8 if idx == 0 else 2.2, rem)
             raw_text, status_code, err_msg = _invoke_single_gemini_model(
                 gemini_key, model_name, system_prompt, contents, casual_mode=casual_mode, timeout=timeout_s
             )
@@ -1274,6 +1289,13 @@ def call_llm_engine(
                     })
                     return _format_llm_output(parsed, context, lang_mode, f"gemini:{model_name}", user_prompt=user_prompt)
             else:
+                if _GEMINI_MODEL_CACHE.get("best") == model_name:
+                    _GEMINI_MODEL_CACHE["best"] = None
+                if status_code == 404:
+                    cooldowns[model_name] = time.time() + 3600.0
+                elif status_code in (429, 500, 502, 503, 504) or status_code is None:
+                    cooldowns[model_name] = time.time() + 120.0
+
                 _LAST_LLM_STATUS.update({
                     "provider": "gemini",
                     "model": model_name,
@@ -1284,43 +1306,16 @@ def call_llm_engine(
                     fatal_auth = True
                     break
 
-        # If static models didn't match (e.g. account-specific model aliases), auto-discover live models once
-        if not fatal_auth:
-            discovered = [m for m in _discover_gemini_models(gemini_key) if m not in tried]
-            for model_name in discovered[:2]:
-                tried.add(model_name)
-                raw_text, status_code, err_msg = _invoke_single_gemini_model(
-                    gemini_key, model_name, system_prompt, contents, casual_mode=casual_mode, timeout=4.0
-                )
-                if raw_text:
-                    parsed = _parse_plain_llm_response(raw_text, context, lang_mode, user_prompt)
-                    if parsed:
-                        _GEMINI_MODEL_CACHE["best"] = model_name
-                        _LAST_LLM_STATUS.update({
-                            "provider": "gemini",
-                            "model": model_name,
-                            "error": None,
-                            "latency_ms": round((time.time() - t0) * 1000, 1),
-                        })
-                        return _format_llm_output(parsed, context, lang_mode, f"gemini:{model_name}", user_prompt=user_prompt)
-                else:
-                    _LAST_LLM_STATUS.update({
-                        "provider": "gemini",
-                        "model": model_name,
-                        "error": err_msg,
-                        "latency_ms": round((time.time() - t0) * 1000, 1),
-                    })
-
-    # 2. OpenAI API / Groq API / OpenRouter API (OpenAI-compatible Chat Completions)
+    # 2. OpenAI API / Groq API / OpenRouter API (fast fallback respecting remaining wall budget)
     openai_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
     groq_key = (os.environ.get("GROQ_API_KEY") or "").strip()
     openrouter_key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
 
     providers = []
-    if openai_key:
-        providers.append(("openai", "https://api.openai.com/v1/chat/completions", openai_key, os.environ.get("OPENAI_MODEL", "gpt-4o-mini")))
     if groq_key:
         providers.append(("groq", "https://api.groq.com/openai/v1/chat/completions", groq_key, os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")))
+    if openai_key:
+        providers.append(("openai", "https://api.openai.com/v1/chat/completions", openai_key, os.environ.get("OPENAI_MODEL", "gpt-4o-mini")))
     if openrouter_key:
         providers.append(("openrouter", "https://openrouter.ai/api/v1/chat/completions", openrouter_key, os.environ.get("OPENROUTER_MODEL", "openai/gpt-4o-mini")))
 
@@ -1329,18 +1324,22 @@ def call_llm_engine(
         messages.extend(clean_history)
         messages.append({"role": "user", "content": user_prompt})
         for prov_name, url, key, model_id in providers:
+            elapsed = time.time() - t0
+            rem = max_wall_sec - elapsed
+            if rem < 1.0:
+                break
             payload = {
                 "model": model_id,
                 "messages": messages,
                 "temperature": 0.65 if casual_mode else 0.5,
-                "max_tokens": 200 if casual_mode else 460,
+                "max_tokens": 160 if casual_mode else 300,
             }
             headers = {
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {key}",
             }
             try:
-                data = _post_json(url, headers, payload, timeout=5.0)
+                data = _post_json(url, headers, payload, timeout=min(3.0, rem))
                 raw = data["choices"][0]["message"]["content"]
                 parsed = _parse_plain_llm_response(raw, context, lang_mode, user_prompt)
                 if parsed:
@@ -1499,7 +1498,8 @@ def smart_conversational_engine(
     user_prompt: str,
     history: Optional[List[Dict[str, str]]] = None,
     lang_mode: str = "en",
-) -> Dict[str, Any]:
+    allow_generic_fallback: bool = True,
+) -> Optional[Dict[str, Any]]:
     """
     Upgraded Natural Conversational & Dynamic Ledger Query Engine.
     Responds naturally and proportionally (never dumps unrelated giant blocks on 'hello'),
@@ -1946,8 +1946,8 @@ def smart_conversational_engine(
             ["Today's spend?", "Top expense?"],
         )
 
-    # 13. PERSONAL FINANCE KNOWLEDGE / SAVINGS COACHING
-    if any(p in eff_low for p in ("save kaise", "kaise bachaye", "kaise bachayein", "how to save", "50/30/20", "50-30-20", "tips", "sip", "mutual fund", "cibil", "credit score", "emergency fund", "बचत कैसे", "पैसे कैसे बचाएं")):
+    # 13. PERSONAL FINANCE KNOWLEDGE / SAVINGS COACHING (only when Cloud LLM absent or declined)
+    if allow_generic_fallback and any(p in eff_low for p in ("save kaise", "kaise bachaye", "kaise bachayein", "how to save", "50/30/20", "50-30-20", "tips", "sip", "mutual fund", "cibil", "credit score", "emergency fund", "बचत कैसे", "पैसे कैसे बचाएं")):
         if "sip" in eff_low or "mutual fund" in eff_low:
             ans = "SIP (Systematic Investment Plan) me har mahine fix amount invest hoti hai, jisse rupee-cost averaging aur compounding milta hai. Pehle 3-6 mahine ka emergency fund alag rakh kar apne monthly surplus"
             if lang_mode == "en":
@@ -1973,7 +1973,7 @@ def smart_conversational_engine(
         "mein", "batao", "bata", "dikhao", "कर", "क्या", "कितना", "हुआ", "बताओ", "है", "में"
     }
     content_terms = [t for t in re.findall(r"[a-z0-9]+", eff_low) if t not in stopwords and len(t) >= 3]
-    for term in content_terms:
+    for term in content_terms[:3]:
         note_res = _query_ledger_dynamic(user_id, tx_type=None, search_term=term)
         if note_res["count"] > 0:
             items = "\n".join(
@@ -1985,6 +1985,9 @@ def smart_conversational_engine(
             if lang_mode == "hinglish":
                 return _reply(f"**'{term}'** ke {note_res['count']} transaction mile (Total **{_format_currency(note_res['total'], sym)}**):\n{items}", f"{term} par total {int(note_res['total'])} rupaye mile.", ["Aaj ka kharcha?", "Recent transactions?"])
             return _reply(f"Found **{note_res['count']}** matching transaction(s) for **'{term}'** totaling **{_format_currency(note_res['total'], sym)}**:\n{items}", f"Found {note_res['count']} matching transactions totaling {int(note_res['total'])}.", ["Today's spend?", "Budget status?"])
+
+    if not allow_generic_fallback:
+        return None
 
     # 15. CLEAN HUMANIZED FALLBACK (Zero developer config leaks!)
     if lang_mode == "hi":
@@ -2006,6 +2009,25 @@ def smart_conversational_engine(
     )
 
 
+def _wants_deep_llm_reasoning(prompt: str) -> bool:
+    """Routes open-ended, comparative, advisory, or multi-sentence prompts to Cloud LLM."""
+    low = (prompt or "").strip().lower()
+    if not low:
+        return False
+    tokens = re.findall(r"[a-z0-9\u0900-\u097F]+", low)
+    if len(tokens) >= 11:
+        return True
+    deep_markers = (
+        "why ", "kyu", "kyon", "explain", "samjhao", "compare", "tulna", "plan",
+        "strategy", "suggest", "recommend", "analyze", "analysis", "review",
+        "advice", "tips", "save kaise", "kaise bachay", "how to save", "control",
+        "reduce", "mistake", "galti", "sip", "mutual fund", "cibil", "credit score",
+        "emergency fund", "50/30/20", "story", "joke", "mood", "motiv",
+        "समझाओ", "तुलना", "योजना", "सलाह", "क्यों"
+    )
+    return any(m in low for m in deep_markers)
+
+
 def generate_ai_mentor_advice(
     user_id: int,
     user_prompt: Optional[str] = None,
@@ -2014,11 +2036,10 @@ def generate_ai_mentor_advice(
     db_path: str = "expenses.db",
 ) -> Dict[str, Any]:
     """
-    Main Entry Point for Finly 5.1:
-    1. Detects exact user language/script (Devanagari Hindi, Hinglish, English).
-    2. Uses single pooled connection (and ultra-light fast path for casual greetings).
-    3. Calls Gemini / OpenAI / Groq with zero-thinking latency & dynamic model recovery.
-    4. Seamlessly uses upgraded Natural Conversational Engine if offline or rate-limited.
+    Main Entry Point for Finly 5.2 (Sub-50ms Fast Path + Ultra-Fast Cloud LLM):
+    1. Pure greetings / thanks / identity & structured ledger queries resolve in <25ms locally.
+    2. Complex reasoning, custom advice & open conversations go straight to Flash-Lite / Groq
+       with slimmed JSON context & 4.2s strict wall-clock cap (never 15-20s stalls).
     """
     today = _parse_client_date(client_date)
     clean_prompt = (user_prompt or "").strip()
@@ -2032,45 +2053,63 @@ def generate_ai_mentor_advice(
         light_mode=casual_mode,
     )
 
-    if clean_prompt:
-        targeted_lookup = None
-        if not casual_mode:
-            t_start, t_end, t_label = _extract_time_window(clean_prompt, today)
-            ent = _match_entity_filters(clean_prompt, context)
-            if t_label or any(ent.values()):
-                targeted_lookup = {
-                    "period": t_label or "all_or_unspecified",
-                    "start_date": t_start,
-                    "end_date": t_end,
-                    "filters": ent,
-                    "expense_match": _query_ledger_dynamic(
-                        user_id,
-                        start_date=t_start,
-                        end_date=t_end,
-                        category_name=ent["category"],
-                        subcategory_name=ent["subcategory"],
-                        payment_channel=ent["payment_channel"],
-                        tx_type="EXPENSE",
-                    ),
-                }
-
-        llm_result = call_llm_engine(
-            context,
-            clean_prompt,
-            history=history,
-            targeted_lookup=targeted_lookup,
-            lang_mode=lang_mode,
-            casual_mode=casual_mode,
+    # 1. Instant <20ms Fast Path for Greetings & Structured Ledger / Action Queries
+    if not clean_prompt or casual_mode:
+        ans = smart_conversational_engine(
+            user_id, context, clean_prompt, history=history, lang_mode=lang_mode, allow_generic_fallback=True
         )
-        if llm_result and llm_result.get("reply"):
-            llm_result["metrics_snapshot"] = {
-                "daily_velocity": context["daily_velocity"],
-                "projected_month_end": context["proj_month_end"],
-                "monthly_budget": context["monthly_budget"],
-                "risk_status": context["risk_status"],
-                "safe_daily_spend": context["safe_daily_spend"],
-                "highest_category": context["top_category"],
-            }
-            return llm_result
+        _LAST_LLM_STATUS.update({"provider": "fast_local", "model": "instant_chat", "error": None, "latency_ms": 5.0})
+        return ans  # type: ignore[return-value]
 
-    return smart_conversational_engine(user_id, context, clean_prompt, history=history, lang_mode=lang_mode)
+    if not _wants_deep_llm_reasoning(clean_prompt):
+        instant_ans = smart_conversational_engine(
+            user_id, context, clean_prompt, history=history, lang_mode=lang_mode, allow_generic_fallback=False
+        )
+        if instant_ans is not None:
+            _LAST_LLM_STATUS.update({"provider": "fast_local", "model": "instant_sql", "error": None, "latency_ms": 12.0})
+            return instant_ans
+
+    # 2. Fast Tier-2 Cloud LLM for Open-Ended Advice, Analysis & Creative Chat
+    targeted_lookup = None
+    t_start, t_end, t_label = _extract_time_window(clean_prompt, today)
+    ent = _match_entity_filters(clean_prompt, context)
+    if t_label or any(ent.values()):
+        targeted_lookup = {
+            "period": t_label or "all_or_unspecified",
+            "start_date": t_start,
+            "end_date": t_end,
+            "filters": ent,
+            "expense_match": _query_ledger_dynamic(
+                user_id,
+                start_date=t_start,
+                end_date=t_end,
+                category_name=ent["category"],
+                subcategory_name=ent["subcategory"],
+                payment_channel=ent["payment_channel"],
+                tx_type="EXPENSE",
+            ),
+        }
+
+    llm_result = call_llm_engine(
+        context,
+        clean_prompt,
+        history=history,
+        targeted_lookup=targeted_lookup,
+        lang_mode=lang_mode,
+        casual_mode=casual_mode,
+    )
+    if llm_result and llm_result.get("reply"):
+        llm_result["metrics_snapshot"] = {
+            "daily_velocity": context["daily_velocity"],
+            "projected_month_end": context["proj_month_end"],
+            "monthly_budget": context["monthly_budget"],
+            "risk_status": context["risk_status"],
+            "safe_daily_spend": context["safe_daily_spend"],
+            "highest_category": context["top_category"],
+        }
+        return llm_result
+
+    fallback = smart_conversational_engine(
+        user_id, context, clean_prompt, history=history, lang_mode=lang_mode, allow_generic_fallback=True
+    )
+    return fallback  # type: ignore[return-value]

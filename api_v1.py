@@ -1969,6 +1969,8 @@ def set_budget():
     finally:
         conn.close()
 
+    forecasting_engine.invalidate_forecast_cache(user_id)
+
     # Trigger predictive evaluation immediately so user receives alert/status
     threading.Thread(target=database.generate_predictive_notifications, args=(user_id,), daemon=True).start()
 
@@ -1999,6 +2001,7 @@ def delete_budget_entry(budget_id):
 
     conn.commit()
     conn.close()
+    forecasting_engine.invalidate_forecast_cache(user_id)
     return jsonify({"success": True, "message": "Budget limit removed"}), 200
 
 @api_v1.route('/budgets/category/<int:category_id>', methods=['DELETE'])
@@ -2020,6 +2023,7 @@ def delete_budget_by_category(category_id):
     cursor.execute("DELETE FROM notifications WHERE user_id = ? AND category_id = ?", (user_id, category_id))
     conn.commit()
     conn.close()
+    forecasting_engine.invalidate_forecast_cache(user_id)
     return jsonify({"success": True, "deleted": affected, "message": "Category budget limit removed"}), 200
 
 @api_v1.route('/budgets/overall', methods=['DELETE'])

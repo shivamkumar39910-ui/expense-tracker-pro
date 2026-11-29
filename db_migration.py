@@ -48,8 +48,12 @@ CREATE TABLE IF NOT EXISTS users (
     app_pin TEXT,
     is_pin_enabled INTEGER DEFAULT 0,
     privacy_mode INTEGER DEFAULT 0,
-    currency_code TEXT DEFAULT 'INR'
+    currency_code TEXT DEFAULT 'INR',
+    last_login_at TIMESTAMP,
+    last_active_at TIMESTAMP
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMP;
 
 -- 2. Accounts / Wallets Table
 CREATE TABLE IF NOT EXISTS accounts (
@@ -264,8 +268,22 @@ CREATE TABLE IF NOT EXISTS email_otp_verifications (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS otp_dispatch_logs (
+    id SERIAL PRIMARY KEY,
+    identifier TEXT NOT NULL,
+    flow_type TEXT NOT NULL,
+    channel TEXT DEFAULT 'EMAIL',
+    provider TEXT,
+    status TEXT DEFAULT 'PENDING',
+    masked_code TEXT,
+    ip_address TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Indexes for performance and data isolation
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_users_last_active ON users(last_active_at);
+CREATE INDEX IF NOT EXISTS idx_otp_logs_created ON otp_dispatch_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_accounts_user ON accounts(user_id);
 CREATE INDEX IF NOT EXISTS idx_categories_user ON categories(user_id, type);
 CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, date);

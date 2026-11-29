@@ -293,33 +293,77 @@ def send_smtp_email(recipient_email: str, otp_code: str, user_name: str = "User"
 
 
 def send_email_otp(recipient_email: str, otp_code: str, user_name: str = "User") -> bool:
+    ok, _ = send_email_otp_detailed(recipient_email, otp_code, user_name)
+    return ok
+
+
+def send_email_otp_detailed(recipient_email: str, otp_code: str, user_name: str = "User"):
     """
     Unified Transactional Email Dispatcher (High-Reputation HTTPS First):
     1. Optional Native Gmail Webhook (Port 443 Google Apps Script -> full Gmail DMARC/SPF/DKIM pass)
     2. Brevo HTTPS API (Port 443 -> Sends with user's verified sender email & anti-spam headers)
     3. Resend HTTPS API (Port 443 -> DKIM-signed fallback)
     4. Direct IPv4 Authenticated SMTP (fallback when host permits outbound 465/587)
+    Returns (success: bool, provider_name: str).
     """
     clean_email = recipient_email.strip().lower()
 
     if os.environ.get("GMAIL_WEBHOOK_URL") or os.environ.get("EMAIL_WEBHOOK_URL"):
         if send_gmail_webhook_email(clean_email, otp_code, user_name):
-            return True
+            return True, "gmail_webhook"
 
     if os.environ.get("BREVO_API_KEY"):
         if send_brevo_email(clean_email, otp_code, user_name):
-            return True
+            return True, "brevo"
 
     if os.environ.get("RESEND_API_KEY"):
         if send_resend_email(clean_email, otp_code, user_name):
-            return True
+            return True, "resend"
 
     if os.environ.get("SMTP_USER") and os.environ.get("SMTP_PASSWORD"):
         if send_smtp_email(clean_email, otp_code, user_name):
-            return True
+            return True, "smtp"
 
     print(f"[OTP AUDIT - DISPATCH PENDING] Code generated for {clean_email}: {otp_code}.")
-    return False
+    return False, "none_or_failed"
+
+
+def _mask_otp_code(otp_code: str) -> str:
+    s = str(otp_code or "").strip()
+    if len(s) >= 2:
+        return s[:2] + ("*" * (len(s) - 2))
+    return "****"
+
+
+def _log_otp_dispatch(identifier: str, flow_type: str, channel: str, provider: str, status: str, otp_code: str, ip_address: str = ""):
+    """Records masked OTP dispatch status in otp_dispatch_logs for admin audit visibility."""
+    try:
+        import db_engine
+        conn = db_engine.get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("""
+                INSERT INTO otp_dispatch_logs (identifier, flow_type, channel, provider, status, masked_code, ip_address)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (
+                str(identifier or "").strip().lower()[:180],
+                str(flow_type or "OTP")[:40],
+                str(channel or "EMAIL")[:16],
+                str(provider or "unknown")[:48],
+                str(status or "PENDING")[:24],
+                _mask_otp_code(otp_code),
+                str(ip_address or "")[:64]
+            ))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
+def log_otp_verified(identifier: str, flow_type: str = "OTP", ip_address: str = ""):
+    """Records an OTP verification completion event in otp_dispatch_logs."""
+    _log_otp_dispatch(identifier, flow_type, "EMAIL" if "@" in str(identifier) else "SMS", "app", "VERIFIED", "", ip_address)
 
 
 def send_sms_otp(phone_number: str, otp_code: str) -> bool:
@@ -358,9 +402,10 @@ def send_sms_otp(phone_number: str, otp_code: str) -> bool:
     return False
 
 
-def dispatch_otp(identifier: str, otp_code: str, user_name: str = "User") -> dict:
+def dispatch_otp(identifier: str, otp_code: str, user_name: str = "User", flow_type: str = "OTP", ip_address: str = "") -> dict:
     """
-    Asynchronously dispatches OTP in a background daemon thread (<1ms API response).
+    Asynchronously dispatches OTP in a background daemon thread (<1ms API response)
+    and persists a masked delivery audit record in otp_dispatch_logs.
     """
     is_email = "@" in identifier
     channel = "EMAIL" if is_email else "SMS"
@@ -368,11 +413,14 @@ def dispatch_otp(identifier: str, otp_code: str, user_name: str = "User") -> dic
     def _worker():
         try:
             if is_email:
-                send_email_otp(identifier.strip().lower(), otp_code, user_name)
+                ok, provider = send_email_otp_detailed(identifier.strip().lower(), otp_code, user_name)
+                _log_otp_dispatch(identifier, flow_type, channel, provider, "SENT" if ok else "FAILED", otp_code, ip_address)
             else:
-                send_sms_otp(identifier.strip(), otp_code)
+                ok = send_sms_otp(identifier.strip(), otp_code)
+                _log_otp_dispatch(identifier, flow_type, channel, "fast2sms" if ok else "sms_unconfigured", "SENT" if ok else "FAILED", otp_code, ip_address)
         except Exception as err:
             print(f"[OTP WORKER EXCEPTION] {err}")
+            _log_otp_dispatch(identifier, flow_type, channel, "worker_error", "FAILED", otp_code, ip_address)
 
     t = threading.Thread(target=_worker, daemon=True)
     t.start()

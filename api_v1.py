@@ -78,6 +78,30 @@ def normalize_account_name(name):
         return "UPI"
     return "Cash"
 
+_USER_ACTIVITY_CACHE = {}
+_USER_ACTIVITY_LOCK = threading.Lock()
+_ACTIVITY_TOUCH_INTERVAL_SEC = 300.0
+
+
+def _should_touch_activity(user_id: int) -> bool:
+    """Throttles DB activity timestamp writes to once every 5 minutes per user."""
+    now = time.time()
+    uid = int(user_id)
+    with _USER_ACTIVITY_LOCK:
+        last_ts = _USER_ACTIVITY_CACHE.get(uid, 0.0)
+        if now - last_ts < _ACTIVITY_TOUCH_INTERVAL_SEC:
+            return False
+        if len(_USER_ACTIVITY_CACHE) > 5000:
+            cutoff = now - _ACTIVITY_TOUCH_INTERVAL_SEC
+            stale_keys = [k for k, v in _USER_ACTIVITY_CACHE.items() if v < cutoff]
+            for k in stale_keys:
+                _USER_ACTIVITY_CACHE.pop(k, None)
+            if len(_USER_ACTIVITY_CACHE) > 5000:
+                _USER_ACTIVITY_CACHE.clear()
+        _USER_ACTIVITY_CACHE[uid] = now
+        return True
+
+
 def token_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
@@ -95,6 +119,16 @@ def token_required(f):
                 "SELECT id, name, email, phone, currency_symbol, is_verified FROM users WHERE id = ?",
                 (user_id,)
             ).fetchone()
+            if user and _should_touch_activity(user_id):
+                try:
+                    cur = conn.cursor()
+                    cur.execute("UPDATE users SET last_active_at = CURRENT_TIMESTAMP WHERE id = ?", (user_id,))
+                    conn.commit()
+                except Exception:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
         except jwt.ExpiredSignatureError:
             return jsonify({"success": False, "error": "Session token has expired. Please log in again."}), 401
         except (jwt.InvalidTokenError, ValueError, TypeError):
@@ -384,7 +418,7 @@ def signup_send_otp():
         conn.close()
 
     record_security_failed_attempt(f"signup_send:{email}")
-    otp_service.dispatch_otp(email, otp, name)
+    otp_service.dispatch_otp(email, otp, name, flow_type="SIGNUP_OTP", ip_address=client_ip)
 
     res_payload = {
         "success": True,
@@ -449,6 +483,8 @@ def signup_verify_otp():
     finally:
         conn.close()
 
+    otp_service.log_otp_verified(email, flow_type="SIGNUP_OTP", ip_address=_get_client_ip())
+
     return jsonify({
         "success": True,
         "message": "Email verified successfully!",
@@ -462,10 +498,16 @@ def _insert_user_and_defaults(conn, name: str, email: str, phone_db, hashed_pwd:
     for attempt in range(2):
         try:
             cursor = conn.cursor()
-            cursor.execute("""
-                INSERT INTO users (name, email, phone, password, is_verified, otp_code, otp_expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (name, email, phone_db, hashed_pwd, is_verified, otp, otp_expiry))
+            if is_verified:
+                cursor.execute("""
+                    INSERT INTO users (name, email, phone, password, is_verified, otp_code, otp_expires_at, last_login_at, last_active_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, (name, email, phone_db, hashed_pwd, is_verified, otp, otp_expiry))
+            else:
+                cursor.execute("""
+                    INSERT INTO users (name, email, phone, password, is_verified, otp_code, otp_expires_at, last_active_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                """, (name, email, phone_db, hashed_pwd, is_verified, otp, otp_expiry))
             user_id = cursor.lastrowid
             if not user_id:
                 cursor.execute("SELECT id FROM users WHERE LOWER(email) = ? ORDER BY id DESC LIMIT 1", (email.lower(),))
@@ -550,7 +592,8 @@ def register():
                 user_id = existing["id"]
                 currency_sym = existing["currency_symbol"] or "₹"
                 cursor.execute("""
-                    UPDATE users SET name = ?, password = ?, is_verified = 1, otp_code = NULL, otp_expires_at = NULL
+                    UPDATE users SET name = ?, password = ?, is_verified = 1, otp_code = NULL, otp_expires_at = NULL,
+                    last_login_at = CURRENT_TIMESTAMP, last_active_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                 """, (name, hashed_pwd, user_id))
                 cursor.execute("SELECT count(*) as cnt FROM accounts WHERE user_id = ?", (user_id,))
@@ -602,7 +645,7 @@ def register():
                     WHERE id = ?
                 """, (name, hashed_pwd, otp, otp_expiry, user_id))
                 conn.commit()
-                otp_service.dispatch_otp(email, otp, name)
+                otp_service.dispatch_otp(email, otp, name, flow_type="LEGACY_SIGNUP", ip_address=_get_client_ip())
                 res_payload = {
                     "success": True,
                     "require_otp": True,
@@ -629,7 +672,7 @@ def register():
                     WHERE id = ?
                 """, (name, hashed_pwd, otp, otp_expiry, user_id))
                 conn.commit()
-                otp_service.dispatch_otp(phone_db, otp, name)
+                otp_service.dispatch_otp(phone_db, otp, name, flow_type="LEGACY_SIGNUP", ip_address=_get_client_ip())
                 res_payload = {
                     "success": True,
                     "require_otp": True,
@@ -658,7 +701,7 @@ def register():
     finally:
         conn.close()
 
-    otp_service.dispatch_otp(email or phone_db, otp, name)
+    otp_service.dispatch_otp(email or phone_db, otp, name, flow_type="LEGACY_SIGNUP", ip_address=_get_client_ip())
 
     res_payload = {
         "success": True,
@@ -708,7 +751,7 @@ def resend_otp():
     finally:
         conn.close()
 
-    otp_service.dispatch_otp(identifier, otp, user_dict.get("name", "User"))
+    otp_service.dispatch_otp(identifier, otp, user_dict.get("name", "User"), flow_type="RESEND_OTP", ip_address=client_ip)
 
     res_payload = {
         "success": True,
@@ -762,7 +805,7 @@ def forgot_password_send_otp():
     finally:
         conn.close()
 
-    dispatch_info = otp_service.dispatch_otp(identifier, otp, user_dict.get("name", "User"))
+    dispatch_info = otp_service.dispatch_otp(identifier, otp, user_dict.get("name", "User"), flow_type="FORGOT_PASSWORD", ip_address=client_ip)
     channel_name = "email inbox" if dispatch_info["channel"] == "EMAIL" else "mobile phone (SMS)"
 
     return jsonify({
@@ -828,6 +871,8 @@ def forgot_password_verify_otp():
         )
     finally:
         conn.close()
+
+    otp_service.log_otp_verified(identifier, flow_type="FORGOT_PASSWORD", ip_address=_get_client_ip())
 
     return jsonify({
         "success": True,
@@ -904,7 +949,9 @@ def forgot_password_reset():
         clear_security_failed_attempts(f"fp_otp:{user_dict['id']}")
         hashed_pwd = generate_password_hash(new_password, method="pbkdf2:sha256:150000")
         cursor.execute("""
-            UPDATE users SET password = ?, otp_code = NULL, otp_expires_at = NULL, is_verified = 1 WHERE id = ?
+            UPDATE users SET password = ?, otp_code = NULL, otp_expires_at = NULL, is_verified = 1,
+            last_login_at = CURRENT_TIMESTAMP, last_active_at = CURRENT_TIMESTAMP
+            WHERE id = ?
         """, (hashed_pwd, user_dict["id"]))
         conn.commit()
 
@@ -976,9 +1023,12 @@ def verify_registration_otp():
         clear_security_failed_attempts(f"otp_reg:{user['id']}")
 
         cursor.execute("""
-            UPDATE users SET is_verified = 1, otp_code = NULL, otp_expires_at = NULL WHERE id = ?
+            UPDATE users SET is_verified = 1, otp_code = NULL, otp_expires_at = NULL,
+            last_login_at = CURRENT_TIMESTAMP, last_active_at = CURRENT_TIMESTAMP
+            WHERE id = ?
         """, (user["id"],))
         conn.commit()
+        otp_service.log_otp_verified(identifier, flow_type="LEGACY_SIGNUP", ip_address=_get_client_ip())
 
         access_token, refresh_token = generate_tokens(user["id"])
         bootstrap = _safe_bootstrap_payload(user["id"], conn=conn)
@@ -1046,7 +1096,7 @@ def login():
             """, (otp, otp_expiry, user_dict["id"]))
             conn.commit()
 
-            otp_service.dispatch_otp(identifier, otp, user_dict.get("name", "User"))
+            otp_service.dispatch_otp(identifier, otp, user_dict.get("name", "User"), flow_type="LOGIN_2FA", ip_address=client_ip)
 
             res_2fa = {
                 "success": True,
@@ -1058,6 +1108,18 @@ def login():
                 print(f"[SECURITY 2FA] Login OTP for user {identifier}: {otp}")
                 res_2fa["otp_code"] = otp
             return jsonify(res_2fa), 200
+
+        try:
+            cursor.execute(
+                "UPDATE users SET last_login_at = CURRENT_TIMESTAMP, last_active_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (user_dict["id"],)
+            )
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
 
         access_token, refresh_token = generate_tokens(user_dict["id"])
         bootstrap = _safe_bootstrap_payload(user_dict["id"], conn=conn)
@@ -1131,8 +1193,13 @@ def login_verify_otp():
 
         clear_security_failed_attempts(f"otp_login:{user['id']}")
 
-        cursor.execute("UPDATE users SET login_otp_code = NULL, login_otp_expires_at = NULL WHERE id = ?", (user["id"],))
+        cursor.execute("""
+            UPDATE users SET login_otp_code = NULL, login_otp_expires_at = NULL,
+            last_login_at = CURRENT_TIMESTAMP, last_active_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+        """, (user["id"],))
         conn.commit()
+        otp_service.log_otp_verified(identifier, flow_type="LOGIN_2FA", ip_address=_get_client_ip())
 
         access_token, refresh_token = generate_tokens(user["id"])
         bootstrap = _safe_bootstrap_payload(user["id"], conn=conn)

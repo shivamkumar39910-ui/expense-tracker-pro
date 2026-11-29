@@ -16,7 +16,7 @@ def create_database():
         conn = db_engine.get_db_connection()
         try:
             cursor = conn.cursor()
-            cursor.execute("SELECT 1 FROM pg_indexes WHERE indexname = 'idx_transactions_user_type_date' LIMIT 1")
+            cursor.execute("SELECT 1 FROM pg_indexes WHERE indexname = 'idx_users_last_active' LIMIT 1")
             if not cursor.fetchone():
                 db_migration.create_postgres_schema(conn)
         finally:
@@ -69,6 +69,10 @@ def create_database():
         cursor.execute("ALTER TABLE users ADD COLUMN privacy_mode INTEGER DEFAULT 0")
     if 'currency_code' not in user_cols:
         cursor.execute("ALTER TABLE users ADD COLUMN currency_code TEXT DEFAULT 'INR'")
+    if 'last_login_at' not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN last_login_at TIMESTAMP")
+    if 'last_active_at' not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN last_active_at TIMESTAMP")
 
     # 2. Accounts / Wallets Table
     # Types: CASH, BANK, CREDIT_CARD, SAVINGS, OTHER
@@ -389,8 +393,24 @@ def create_database():
         )
     """)
 
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS otp_dispatch_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            identifier TEXT NOT NULL,
+            flow_type TEXT NOT NULL,
+            channel TEXT DEFAULT 'EMAIL',
+            provider TEXT,
+            status TEXT DEFAULT 'PENDING',
+            masked_code TEXT,
+            ip_address TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
     # 11. Performance Indexes
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_last_active ON users(last_active_at);")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_otp_logs_created ON otp_dispatch_logs(created_at);")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_accounts_user ON accounts(user_id);")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_categories_user ON categories(user_id, type);")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, date);")

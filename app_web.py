@@ -11,6 +11,7 @@ import os
 import time
 import re
 from api_v1 import api_v1
+from admin_blueprint import admin_api
 
 # ==================================================
 # Phase 7 — Security Hardening Setup
@@ -19,6 +20,7 @@ from api_v1 import api_v1
 app = Flask(__name__)
 CORS(app)
 app.register_blueprint(api_v1, url_prefix='/api/v1')
+app.register_blueprint(admin_api, url_prefix='/api/v1/admin')
 
 # ==================================================
 # 24/7 Always-Awake High-Performance Health Endpoint
@@ -56,10 +58,12 @@ def add_security_headers(response):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     if request.path == "/static/service-worker.js":
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
-    elif request.path in ["/", "/mobile", "/app"] or request.path.startswith("/api/"):
+    elif request.path in ["/", "/mobile", "/app", "/admin"] or request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
+    if request.path == "/admin" or request.path.startswith("/api/v1/admin"):
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
     return response
 
 # CSRF Protection Helpers
@@ -192,6 +196,11 @@ def server_error(e):
 @app.route("/app")
 def mobile_app():
     return render_template("mobile_app.html")
+
+
+@app.route("/admin")
+def admin_console():
+    return render_template("admin_dashboard.html")
 
 # ==================================================
 # Legacy Web Prototype Home Route

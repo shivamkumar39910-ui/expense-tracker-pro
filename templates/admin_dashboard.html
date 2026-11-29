@@ -1,0 +1,1851 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Owner Command Center • Expense Tracker Pro 2.0</title>
+  <style>
+    :root {
+      --bg-page: #0b1120;
+      --bg-card: #111827;
+      --bg-elevated: #1e293b;
+      --bg-hover: #263449;
+      --bg-input: #0f172a;
+      --border: #2a374b;
+      --border-strong: #3b4d68;
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent: #10b981;
+      --accent-soft: rgba(16, 185, 129, 0.14);
+      --accent-text: #34d399;
+      --blue: #3b82f6;
+      --blue-soft: rgba(59, 130, 246, 0.15);
+      --blue-text: #60a5fa;
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.15);
+      --amber-text: #fbbf24;
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.15);
+      --rose-text: #fb7185;
+      --violet: #8b5cf6;
+      --violet-soft: rgba(139, 92, 246, 0.15);
+      --violet-text: #a78bfa;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      --radius: 14px;
+      --radius-sm: 10px;
+    }
+
+    html[data-theme="light"] {
+      --bg-page: #f1f5f9;
+      --bg-card: #ffffff;
+      --bg-elevated: #f8fafc;
+      --bg-hover: #e2e8f0;
+      --bg-input: #ffffff;
+      --border: #cbd5e1;
+      --border-strong: #94a3b8;
+      --text-primary: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+      --accent: #059669;
+      --accent-soft: rgba(5, 150, 105, 0.12);
+      --accent-text: #047857;
+      --blue: #2563eb;
+      --blue-soft: rgba(37, 99, 235, 0.12);
+      --blue-text: #1d4ed8;
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --amber-text: #b45309;
+      --rose: #e11d48;
+      --rose-soft: rgba(225, 29, 72, 0.12);
+      --rose-text: #be123c;
+      --violet: #7c3aed;
+      --violet-soft: rgba(124, 58, 237, 0.12);
+      --violet-text: #6d28d9;
+      --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--blue-text); text-decoration: none; }
+    button, input, select { font-family: inherit; }
+
+    /* Auth Gate */
+    .auth-gate {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background:
+        radial-gradient(circle at 15% 15%, var(--accent-soft), transparent 45%),
+        radial-gradient(circle at 85% 80%, var(--blue-soft), transparent 45%),
+        var(--bg-page);
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 430px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px 24px;
+      box-shadow: var(--shadow);
+    }
+    .brand-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+    .auth-title {
+      margin: 0 0 6px;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .auth-sub {
+      margin: 0 0 20px;
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+    .field-label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .input-box {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .input-box:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .toggle-vis-btn {
+      position: absolute;
+      right: 10px;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 8px;
+      border-radius: 6px;
+    }
+    .toggle-vis-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+    .btn-primary {
+      width: 100%;
+      margin-top: 16px;
+      padding: 12px 18px;
+      border: none;
+      border-radius: var(--radius-sm);
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 14.5px;
+      cursor: pointer;
+      transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+    .btn-primary:hover { opacity: 0.94; }
+    .btn-primary:active { transform: scale(0.99); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .error-banner {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--rose-soft);
+      border: 1px solid var(--rose);
+      color: var(--rose-text);
+      font-size: 13px;
+      font-weight: 600;
+      display: none;
+    }
+    .security-note {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    /* Main Shell */
+    .shell { display: none; min-height: 100vh; flex-direction: column; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 12px; }
+    .logo-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--blue));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-weight: 900;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+    .topbar-title { margin: 0; font-size: 16.5px; font-weight: 800; }
+    .topbar-sub { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn-chip:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+    .btn-chip.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    .btn-chip.danger { color: var(--rose-text); border-color: rgba(244, 63, 94, 0.35); }
+    .btn-chip.danger:hover { background: var(--rose-soft); }
+
+    .container {
+      width: 100%;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 20px;
+      flex: 1;
+    }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .kpi-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .kpi-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .kpi-value {
+      font-size: 25px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Tabs */
+    .tabs-bar {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      scrollbar-width: thin;
+    }
+    .tab-btn {
+      padding: 9px 15px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { background: var(--bg-elevated); color: var(--text-primary); }
+    .tab-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Cards & Tables */
+    .section-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 520px) {
+      .section-grid { grid-template-columns: 1fr; }
+      .container { padding: 12px; }
+    }
+    .panel-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+    .panel-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--bg-elevated);
+    }
+    .panel-title { margin: 0; font-size: 15px; font-weight: 800; }
+    .panel-subtitle { font-size: 12px; color: var(--text-muted); }
+
+    .controls-row {
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+    .search-input {
+      flex: 1;
+      min-width: 220px;
+      max-width: 420px;
+      padding: 9px 13px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); }
+    .filter-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-pill {
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .filter-pill.active {
+      background: var(--blue-soft);
+      border-color: var(--blue);
+      color: var(--blue-text);
+    }
+
+    .table-scroll { width: 100%; overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      text-align: left;
+    }
+    th {
+      padding: 11px 14px;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      background: var(--bg-elevated);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text-primary);
+      vertical-align: middle;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr.clickable { cursor: pointer; transition: background 0.12s ease; }
+    tbody tr.clickable:hover { background: var(--bg-hover); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge.green { background: var(--accent-soft); color: var(--accent-text); }
+    .badge.blue { background: var(--blue-soft); color: var(--blue-text); }
+    .badge.amber { background: var(--amber-soft); color: var(--amber-text); }
+    .badge.rose { background: var(--rose-soft); color: var(--rose-text); }
+    .badge.violet { background: var(--violet-soft); color: var(--violet-text); }
+    .badge.muted { background: var(--bg-elevated); color: var(--text-muted); border: 1px solid var(--border); }
+
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; }
+    .sub-line { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+    .empty-state {
+      padding: 34px 16px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+
+    .progress-track {
+      width: 110px;
+      height: 7px;
+      background: var(--bg-elevated);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      margin-top: 4px;
+    }
+    .progress-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+    .progress-fill.warn { background: var(--amber); }
+    .progress-fill.danger { background: var(--rose); }
+
+    /* Health Tiles */
+    .health-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      padding: 16px;
+    }
+    .health-item {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    /* Inspector Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: 100%;
+      max-width: 1080px;
+      max-height: 92vh;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-elevated);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-close {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      border-radius: 9px;
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .modal-close:hover { background: var(--bg-hover); }
+    .modal-body { padding: 18px 20px; overflow-y: auto; flex: 1; }
+    .inspector-stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .mini-stat {
+      padding: 11px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+    }
+    .mini-stat .label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 700; }
+    .mini-stat .val { font-size: 16px; font-weight: 800; margin-top: 3px; }
+    .subtabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .toast-bar {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 200;
+      padding: 11px 16px;
+      border-radius: 10px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ADMIN LOGIN SCREEN -->
+  <div id="authGate" class="auth-gate">
+    <form id="adminLoginForm" class="auth-card" autocomplete="off">
+      <div class="brand-pill">Protected Owner Telemetry</div>
+      <h1 class="auth-title">Admin Control Center</h1>
+      <p class="auth-sub">Monitor live user signups, DAU, OTP delivery logs, transactions, budgets, goals, bills &amp; alerts for Expense Tracker Pro 2.0.</p>
+
+      <label class="field-label" for="adminKeyInput">Owner Admin Key</label>
+      <div class="input-wrap">
+        <input id="adminKeyInput" class="input-box" type="password" placeholder="Enter ADMIN_SECRET_KEY or Render SECRET_KEY" required autocomplete="current-password" />
+        <button type="button" id="toggleKeyVis" class="toggle-vis-btn">Show</button>
+      </div>
+
+      <button type="submit" id="adminLoginBtn" class="btn-primary">Unlock Dashboard</button>
+      <div id="authError" class="error-banner"></div>
+
+      <div class="security-note">
+        <span>&#128274; Brute-force locked after 5 failed attempts (15m cooldown).</span>
+        <span>&#128737; Plaintext passwords, PINs &amp; full OTP codes are masked by design.</span>
+      </div>
+    </form>
+  </div>
+
+  <!-- MAIN MONITORING CONSOLE -->
+  <div id="adminShell" class="shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo-badge">ET</div>
+        <div>
+          <h1 class="topbar-title">Expense Tracker Pro — Owner Telemetry</h1>
+          <div class="topbar-sub">
+            <span><span class="live-dot"></span> Live UTC Monitoring</span>
+            <span id="lastUpdatedLabel">Syncing...</span>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="refreshBtn" class="btn-chip">&#8635; Refresh Now</button>
+        <button type="button" id="autoRefreshBtn" class="btn-chip active">Auto-Refresh: ON (30s)</button>
+        <button type="button" id="csvExportBtn" class="btn-chip">&#8681; Export CSV</button>
+        <button type="button" id="themeToggleBtn" class="btn-chip">&#9788; Light Mode</button>
+        <a href="/app" class="btn-chip" target="_blank" rel="noopener">Open App &#8599;</a>
+        <button type="button" id="logoutBtn" class="btn-chip danger">Lock Console</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- KPI STRIP -->
+      <section class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Registered Users</div>
+          <div class="kpi-value" id="kpiTotalUsers">--</div>
+          <div class="kpi-sub" id="kpiUsersSub">Verified: --</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Signups (Today / 7d)</div>
+          <div class="kpi-value" id="kpiSignups">--</div>
+          <div class="kpi-sub" id="kpiSignupsSub">UTC Growth Pulse</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Daily Active (DAU / 7d)</div>
+          <div class="kpi-value" id="kpiDau">--</div>
+          <div class="kpi-sub">Active &amp; Logged Users</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Transactions Tracked</div>
+          <div class="kpi-value" id="kpiTxCount">--</div>
+          <div class="kpi-sub" id="kpiTxVol">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Planning &amp; Alerts</div>
+          <div class="kpi-value" id="kpiPlanningCount">--</div>
+          <div class="kpi-sub" id="kpiPlanningSub">Budgets / Goals / Bills</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">OTP Logs (Last 24h)</div>
+          <div class="kpi-value" id="kpiOtp24h">--</div>
+          <div class="kpi-sub" id="kpiOtpSub">Sent / Verified / Failed</div>
+        </div>
+      </section>
+
+      <!-- PRIMARY TABS -->
+      <nav class="tabs-bar" aria-label="Monitoring Sections">
+        <button type="button" class="tab-btn active" data-tab="overview">Overview &amp; Recent Users</button>
+        <button type="button" class="tab-btn" data-tab="users">All Users &amp; Inspector (<span id="tabUserBadge">0</span>)</button>
+        <button type="button" class="tab-btn" data-tab="transactions">Transactions Stream</button>
+        <button type="button" class="tab-btn" data-tab="planning">Budgets, Goals &amp; Bills</button>
+        <button type="button" class="tab-btn" data-tab="otp">OTP Delivery &amp; Queue</button>
+        <button type="button" class="tab-btn" data-tab="alerts">Alerts &amp; System Health</button>
+      </nav>
+
+      <!-- TAB 1: OVERVIEW -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="section-grid">
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Recent Signups &amp; Active Users</h2>
+                <div class="panel-subtitle">Click any user row to open full 360&#176; expense/budget/OTP audit</div>
+              </div>
+              <button type="button" class="btn-chip" onclick="switchTab('users')">View All &rarr;</button>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Status</th>
+                    <th>Activity</th>
+                    <th>Ledger</th>
+                  </tr>
+                </thead>
+                <tbody id="overviewUsersBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Latest Live Transactions</h2>
+                <div class="panel-subtitle">Most recent entries logged across all accounts</div>
+              </div>
+              <button type="button" class="btn-chip" onclick="switchTab('transactions')">Full Stream &rarr;</button>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Category / Note</th>
+                    <th>Type</th>
+                    <th>Amount</th>
+                  </tr>
+                </thead>
+                <tbody id="overviewTxBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Recent OTP Dispatch Logs</h2>
+              <div class="panel-subtitle">Email &amp; SMS verification delivery audit (codes masked)</div>
+            </div>
+            <button type="button" class="btn-chip" onclick="switchTab('otp')">OTP Center &rarr;</button>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time (UTC)</th>
+                  <th>Identifier</th>
+                  <th>Flow</th>
+                  <th>Provider</th>
+                  <th>Status</th>
+                  <th>Code</th>
+                  <th>IP</th>
+                </tr>
+              </thead>
+              <tbody id="overviewOtpBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: USERS DIRECTORY -->
+      <section id="tab-users" class="tab-panel">
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Registered Users Directory</h2>
+              <div class="panel-subtitle">Click any row to inspect wallets, transactions, budgets, goals, bills, alerts &amp; OTP history</div>
+            </div>
+          </div>
+          <div class="controls-row">
+            <input id="userSearchInput" class="search-input" type="search" placeholder="Search by name, email, or phone..." />
+            <div class="filter-group" id="userFilterGroup">
+              <button type="button" class="filter-pill active" data-filter="all">All Users</button>
+              <button type="button" class="filter-pill" data-filter="active_today">Active Today (DAU)</button>
+              <button type="button" class="filter-pill" data-filter="verified">Verified Only</button>
+              <button type="button" class="filter-pill" data-filter="with_tx">With Expenses</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID &amp; User</th>
+                  <th>Contact &amp; Security</th>
+                  <th>Verified</th>
+                  <th>Joined / Active (UTC)</th>
+                  <th>Wallets Bal</th>
+                  <th>Tx &amp; Spent</th>
+                  <th>Planning</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="usersDirectoryBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: TRANSACTIONS STREAM -->
+      <section id="tab-transactions" class="tab-panel">
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Global Transactions Stream (Latest 50)</h2>
+              <div class="panel-subtitle">Click a user's name to jump straight into their 360&#176; inspector</div>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>User</th>
+                  <th>Type</th>
+                  <th>Category &amp; Note</th>
+                  <th>Wallet</th>
+                  <th>Amount</th>
+                </tr>
+              </thead>
+              <tbody id="allTxBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: BUDGETS, GOALS & RECURRING BILLS -->
+      <section id="tab-planning" class="tab-panel">
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Active Monthly Budgets</h2>
+              <div class="panel-subtitle">Real-time utilization across user budgets</div>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Category</th>
+                  <th>Period</th>
+                  <th>Spent / Limit</th>
+                  <th>Usage</th>
+                </tr>
+              </thead>
+              <tbody id="budgetsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="section-grid">
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Savings Goals</h2>
+                <div class="panel-subtitle">User savings targets &amp; progress</div>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Goal</th>
+                    <th>Saved / Target</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="goalsBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Recurring Bills &amp; Subscriptions</h2>
+                <div class="panel-subtitle">Scheduled commitments</div>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Bill</th>
+                    <th>Cycle / Next Due</th>
+                    <th>Amount</th>
+                  </tr>
+                </thead>
+                <tbody id="billsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: OTP DELIVERY & QUEUE -->
+      <section id="tab-otp" class="tab-panel">
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">OTP Dispatch Audit Log</h2>
+              <div class="panel-subtitle">Tracks Brevo / Resend / Gmail Webhook / SMTP / Fast2SMS outcomes &amp; verification events</div>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Timestamp (UTC)</th>
+                  <th>Identifier</th>
+                  <th>Flow</th>
+                  <th>Channel / Provider</th>
+                  <th>Status</th>
+                  <th>Masked Code</th>
+                  <th>Client IP</th>
+                </tr>
+              </thead>
+              <tbody id="otpLogsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Inline Signup OTP Verification Queue</h2>
+              <div class="panel-subtitle">Users currently completing email OTP before creating an account</div>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Masked OTP</th>
+                  <th>Attempts</th>
+                  <th>Verified</th>
+                  <th>Expires / Updated (UTC)</th>
+                </tr>
+              </thead>
+              <tbody id="otpQueueBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: ALERTS & SYSTEM HEALTH -->
+      <section id="tab-alerts" class="tab-panel">
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Production Configuration &amp; Provider Health</h2>
+              <div class="panel-subtitle">Boolean readiness checks (secret values are never transmitted)</div>
+            </div>
+          </div>
+          <div class="health-grid" id="healthGrid"></div>
+        </div>
+
+        <div class="section-grid">
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">User In-App Notifications</h2>
+                <div class="panel-subtitle">Latest budget, bill &amp; account alerts delivered to users</div>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Severity</th>
+                    <th>Notification</th>
+                    <th>Time</th>
+                  </tr>
+                </thead>
+                <tbody id="notificationsBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">AI Financial Alerts</h2>
+                <div class="panel-subtitle">Anomaly &amp; pace warnings triggered by engine</div>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Type / Severity</th>
+                    <th>Alert</th>
+                    <th>Time</th>
+                  </tr>
+                </thead>
+                <tbody id="finAlertsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 360 USER INSPECTOR MODAL -->
+  <div id="inspectorModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="inspectorTitle">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <h2 id="inspectorTitle" style="margin:0;font-size:18px;font-weight:800;">Loading User...</h2>
+          <div id="inspectorSub" class="sub-line" style="font-size:12.5px;margin-top:4px;"></div>
+        </div>
+        <button type="button" id="closeInspectorBtn" class="modal-close">&#10005; Close</button>
+      </div>
+      <div class="modal-body" id="inspectorBody">
+        <div class="empty-state">Fetching 360&#176; user telemetry...</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastBar" class="toast-bar"></div>
+
+  <script>
+    (function () {
+      const TOKEN_KEY = "et_admin_session_jwt";
+      const THEME_KEY = "et_admin_theme";
+
+      let adminToken = sessionStorage.getItem(TOKEN_KEY) || "";
+      let autoRefreshEnabled = true;
+      let autoRefreshTimer = null;
+      let currentTab = "overview";
+      let currentUserFilter = "all";
+      let currentSearchTerm = "";
+      let searchDebounce = null;
+      let lastOverviewData = null;
+
+      const authGate = document.getElementById("authGate");
+      const adminShell = document.getElementById("adminShell");
+      const adminLoginForm = document.getElementById("adminLoginForm");
+      const adminKeyInput = document.getElementById("adminKeyInput");
+      const toggleKeyVis = document.getElementById("toggleKeyVis");
+      const adminLoginBtn = document.getElementById("adminLoginBtn");
+      const authError = document.getElementById("authError");
+      const themeToggleBtn = document.getElementById("themeToggleBtn");
+      const autoRefreshBtn = document.getElementById("autoRefreshBtn");
+      const refreshBtn = document.getElementById("refreshBtn");
+      const csvExportBtn = document.getElementById("csvExportBtn");
+      const logoutBtn = document.getElementById("logoutBtn");
+      const userSearchInput = document.getElementById("userSearchInput");
+      const inspectorModal = document.getElementById("inspectorModal");
+      const inspectorTitle = document.getElementById("inspectorTitle");
+      const inspectorSub = document.getElementById("inspectorSub");
+      const inspectorBody = document.getElementById("inspectorBody");
+      const closeInspectorBtn = document.getElementById("closeInspectorBtn");
+      const toastBar = document.getElementById("toastBar");
+
+      function escHtml(v) {
+        if (v === null || v === undefined) return "";
+        return String(v)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function fmtMoney(val, sym) {
+        const s = sym || "₹";
+        const num = Number(val || 0);
+        if (!Number.isFinite(num)) return escHtml(s) + "0.00";
+        return escHtml(s) + num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+
+      function fmtInt(val) {
+        const num = Number(val || 0);
+        return Number.isFinite(num) ? num.toLocaleString("en-IN") : "0";
+      }
+
+      function fmtTime(ts) {
+        if (!ts) return "Never";
+        return escHtml(String(ts).replace("T", " ").slice(0, 19));
+      }
+
+      function showToast(msg) {
+        toastBar.textContent = msg;
+        toastBar.style.display = "block";
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(function () {
+          toastBar.style.display = "none";
+        }, 3200);
+      }
+
+      function applyTheme(theme) {
+        const t = theme === "light" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", t);
+        localStorage.setItem(THEME_KEY, t);
+        themeToggleBtn.innerHTML = t === "dark" ? "&#9788; Light Mode" : "&#9790; Dark Mode";
+      }
+
+      applyTheme(localStorage.getItem(THEME_KEY) || "dark");
+
+      themeToggleBtn.addEventListener("click", function () {
+        const cur = document.documentElement.getAttribute("data-theme");
+        applyTheme(cur === "dark" ? "light" : "dark");
+      });
+
+      toggleKeyVis.addEventListener("click", function () {
+        const isPwd = adminKeyInput.type === "password";
+        adminKeyInput.type = isPwd ? "text" : "password";
+        toggleKeyVis.textContent = isPwd ? "Hide" : "Show";
+      });
+
+      function showAuthError(msg) {
+        authError.textContent = msg;
+        authError.style.display = "block";
+      }
+
+      function clearAuthError() {
+        authError.style.display = "none";
+        authError.textContent = "";
+      }
+
+      function lockConsole(reason) {
+        adminToken = "";
+        sessionStorage.removeItem(TOKEN_KEY);
+        stopAutoRefresh();
+        inspectorModal.classList.remove("open");
+        adminShell.style.display = "none";
+        authGate.style.display = "flex";
+        adminKeyInput.value = "";
+        if (reason) showAuthError(reason);
+      }
+
+      async function adminFetch(url, options) {
+        const opts = Object.assign({}, options || {});
+        opts.headers = Object.assign({}, opts.headers || {}, {
+          Authorization: "Bearer " + adminToken
+        });
+        const resp = await fetch(url, opts);
+        if (resp.status === 401) {
+          lockConsole("Admin session expired or invalid. Please sign in again.");
+          throw new Error("Unauthorized");
+        }
+        return resp;
+      }
+
+      window.switchTab = function (tabName) {
+        currentTab = tabName;
+        document.querySelectorAll(".tab-btn").forEach(function (btn) {
+          btn.classList.toggle("active", btn.getAttribute("data-tab") === tabName);
+        });
+        document.querySelectorAll(".tab-panel").forEach(function (panel) {
+          panel.classList.toggle("active", panel.id === "tab-" + tabName);
+        });
+        if (tabName === "users" && (currentSearchTerm || currentUserFilter !== "all")) {
+          loadFilteredUsers();
+        }
+      };
+
+      document.querySelectorAll(".tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          switchTab(btn.getAttribute("data-tab"));
+        });
+      });
+
+      function statusBadgeForOtp(status) {
+        const s = String(status || "").toUpperCase();
+        if (s === "VERIFIED") return '<span class="badge blue">VERIFIED</span>';
+        if (s === "SENT") return '<span class="badge green">SENT</span>';
+        if (s === "FAILED") return '<span class="badge rose">FAILED</span>';
+        return '<span class="badge muted">' + escHtml(s || "UNKNOWN") + "</span>";
+      }
+
+      function severityBadge(sev) {
+        const s = String(sev || "info").toLowerCase();
+        if (s === "critical" || s === "danger" || s === "high" || s === "error") {
+          return '<span class="badge rose">' + escHtml(s.toUpperCase()) + "</span>";
+        }
+        if (s === "warning" || s === "medium") {
+          return '<span class="badge amber">' + escHtml(s.toUpperCase()) + "</span>";
+        }
+        if (s === "success") {
+          return '<span class="badge green">SUCCESS</span>';
+        }
+        return '<span class="badge blue">' + escHtml(s.toUpperCase()) + "</span>";
+      }
+
+      function txTypeBadge(t) {
+        const tp = String(t || "").toUpperCase();
+        if (tp === "INCOME") return '<span class="badge green">INCOME</span>';
+        if (tp === "TRANSFER") return '<span class="badge violet">TRANSFER</span>';
+        return '<span class="badge rose">EXPENSE</span>';
+      }
+
+      function renderOverview(data) {
+        lastOverviewData = data;
+        const m = data.metrics || {};
+        const otp24 = m.otp_24h || {};
+
+        document.getElementById("kpiTotalUsers").textContent = fmtInt(m.total_users);
+        document.getElementById("kpiUsersSub").textContent =
+          "Verified: " + fmtInt(m.verified_users) + " • Pending: " + fmtInt(m.unverified_users);
+
+        document.getElementById("kpiSignups").textContent = fmtInt(m.signups_today) + " / " + fmtInt(m.signups_7d);
+        document.getElementById("kpiSignupsSub").textContent = "Today UTC vs Last 7 Days";
+
+        document.getElementById("kpiDau").textContent = fmtInt(m.dau_today) + " / " + fmtInt(m.active_7d);
+
+        document.getElementById("kpiTxCount").textContent = fmtInt(m.total_transactions);
+        document.getElementById("kpiTxVol").textContent =
+          "Exp: ₹" + Number(m.total_expense_volume || 0).toLocaleString("en-IN") +
+          " • Inc: ₹" + Number(m.total_income_volume || 0).toLocaleString("en-IN");
+
+        const planTotal = Number(m.total_budgets || 0) + Number(m.total_goals || 0) + Number(m.total_recurring_bills || 0);
+        document.getElementById("kpiPlanningCount").textContent = fmtInt(planTotal);
+        document.getElementById("kpiPlanningSub").textContent =
+          "B: " + fmtInt(m.total_budgets) + " • G: " + fmtInt(m.total_goals) + " • Bills: " + fmtInt(m.total_recurring_bills) +
+          " • Alerts: " + fmtInt(m.total_alerts);
+
+        document.getElementById("kpiOtp24h").textContent = fmtInt(otp24.total);
+        document.getElementById("kpiOtpSub").textContent =
+          "Sent: " + fmtInt(otp24.sent) + " • Verified: " + fmtInt(otp24.verified) + " • Failed: " + fmtInt(otp24.failed);
+
+        const users = data.users || [];
+        document.getElementById("tabUserBadge").textContent = fmtInt(m.total_users || users.length);
+
+        // Overview recent users (top 12)
+        const ovUsersBody = document.getElementById("overviewUsersBody");
+        if (!users.length) {
+          ovUsersBody.innerHTML = '<tr><td colspan="4" class="empty-state">No registered users yet.</td></tr>';
+        } else {
+          ovUsersBody.innerHTML = users.slice(0, 12).map(function (u) {
+            const verBadge = Number(u.is_verified) === 1
+              ? '<span class="badge green">Verified</span>'
+              : '<span class="badge amber">Unverified</span>';
+            const pinBadge = Number(u.is_pin_enabled) === 1 ? ' <span class="badge muted">PIN</span>' : "";
+            return (
+              '<tr class="clickable" data-userid="' + Number(u.id) + '">' +
+                '<td><strong>' + escHtml(u.name || "Unnamed") + '</strong><div class="sub-line">' + escHtml(u.email) + "</div></td>" +
+                "<td>" + verBadge + pinBadge + "</td>" +
+                '<td><div class="mono">' + fmtTime(u.last_active_at || u.last_login_at || u.created_at) + '</div><div class="sub-line">Joined: ' + fmtTime(u.created_at) + "</div></td>" +
+                '<td><strong>' + fmtInt(u.tx_count) + ' tx</strong><div class="sub-line">' + fmtMoney(u.total_spent, u.currency_symbol) + " spent</div></td>" +
+              "</tr>"
+            );
+          }).join("");
+        }
+
+        // Full directory (unless filtered search active)
+        if (!currentSearchTerm && currentUserFilter === "all") {
+          renderUsersDirectory(users);
+        }
+
+        // Overview recent transactions (top 12) & full stream
+        const txs = data.recent_transactions || [];
+        const ovTxBody = document.getElementById("overviewTxBody");
+        const allTxBody = document.getElementById("allTxBody");
+        if (!txs.length) {
+          ovTxBody.innerHTML = '<tr><td colspan="4" class="empty-state">No transactions recorded yet.</td></tr>';
+          allTxBody.innerHTML = '<tr><td colspan="6" class="empty-state">No transactions recorded yet.</td></tr>';
+        } else {
+          ovTxBody.innerHTML = txs.slice(0, 12).map(function (t) {
+            return (
+              '<tr class="clickable" data-userid="' + Number(t.user_id) + '">' +
+                '<td><strong>' + escHtml(t.user_name) + '</strong><div class="sub-line">' + fmtTime(t.date || t.created_at) + "</div></td>" +
+                '<td><strong>' + escHtml(t.category_name || "General") + '</strong><div class="sub-line">' + escHtml(t.note || t.subcategory_name || "-") + "</div></td>" +
+                "<td>" + txTypeBadge(t.transaction_type) + "</td>" +
+                '<td><strong>' + fmtMoney(t.amount, t.currency_symbol) + "</strong></td>" +
+              "</tr>"
+            );
+          }).join("");
+
+          allTxBody.innerHTML = txs.map(function (t) {
+            const walletDesc = t.target_account_name
+              ? escHtml(t.account_name || "-") + " &rarr; " + escHtml(t.target_account_name)
+              : escHtml(t.account_name || "-");
+            return (
+              '<tr class="clickable" data-userid="' + Number(t.user_id) + '">' +
+                '<td class="mono">' + escHtml(t.date || "") + '<div class="sub-line">' + fmtTime(t.created_at) + "</div></td>" +
+                '<td><strong>' + escHtml(t.user_name) + '</strong><div class="sub-line">' + escHtml(t.user_email) + "</div></td>" +
+                "<td>" + txTypeBadge(t.transaction_type) + "</td>" +
+                '<td><strong>' + escHtml(t.category_name || "General") + (t.subcategory_name ? " • " + escHtml(t.subcategory_name) : "") + '</strong><div class="sub-line">' + escHtml(t.note || t.tag || "-") + "</div></td>" +
+                "<td>" + walletDesc + "</td>" +
+                '<td><strong>' + fmtMoney(t.amount, t.currency_symbol) + "</strong></td>" +
+              "</tr>"
+            );
+          }).join("");
+        }
+
+        // OTP Dispatch logs
+        const otps = data.otp_dispatch_logs || [];
+        const ovOtpBody = document.getElementById("overviewOtpBody");
+        const otpLogsBody = document.getElementById("otpLogsBody");
+        if (!otps.length) {
+          ovOtpBody.innerHTML = '<tr><td colspan="7" class="empty-state">No OTP dispatch logs recorded yet. Send an OTP to test live logging.</td></tr>';
+          otpLogsBody.innerHTML = '<tr><td colspan="7" class="empty-state">No OTP dispatch logs recorded yet.</td></tr>';
+        } else {
+          const buildOtpRows = function (list) {
+            return list.map(function (o) {
+              return (
+                "<tr>" +
+                  '<td class="mono">' + fmtTime(o.created_at) + "</td>" +
+                  "<td><strong>" + escHtml(o.identifier) + "</strong></td>" +
+                  '<td><span class="badge muted">' + escHtml(o.flow_type) + "</span></td>" +
+                  "<td>" + escHtml(o.channel) + ' • <span class="mono">' + escHtml(o.provider) + "</span></td>" +
+                  "<td>" + statusBadgeForOtp(o.status) + "</td>" +
+                  '<td class="mono">' + escHtml(o.masked_code || "--") + "</td>" +
+                  '<td class="mono">' + escHtml(o.ip_address || "-") + "</td>" +
+                "</tr>"
+              );
+            }).join("");
+          };
+          ovOtpBody.innerHTML = buildOtpRows(otps.slice(0, 12));
+          otpLogsBody.innerHTML = buildOtpRows(otps);
+        }
+
+        // Signup OTP Queue
+        const qList = data.signup_otp_queue || [];
+        const otpQueueBody = document.getElementById("otpQueueBody");
+        if (!qList.length) {
+          otpQueueBody.innerHTML = '<tr><td colspan="5" class="empty-state">No pending inline signup verifications right now.</td></tr>';
+        } else {
+          otpQueueBody.innerHTML = qList.map(function (q) {
+            return (
+              "<tr>" +
+                "<td><strong>" + escHtml(q.email) + "</strong></td>" +
+                '<td class="mono">' + escHtml(q.masked_code || "--") + "</td>" +
+                "<td>" + fmtInt(q.attempts) + "</td>" +
+                "<td>" + (Number(q.verified) === 1 ? '<span class="badge green">VERIFIED</span>' : '<span class="badge amber">PENDING</span>') + "</td>" +
+                '<td class="mono">Exp: ' + fmtTime(q.otp_expires_at) + '<div class="sub-line">Upd: ' + fmtTime(q.updated_at) + "</div></td>" +
+              "</tr>"
+            );
+          }).join("");
+        }
+
+        // Budgets
+        const budgets = data.recent_budgets || [];
+        const budgetsBody = document.getElementById("budgetsBody");
+        if (!budgets.length) {
+          budgetsBody.innerHTML = '<tr><td colspan="5" class="empty-state">No budgets configured by users yet.</td></tr>';
+        } else {
+          budgetsBody.innerHTML = budgets.map(function (b) {
+            const limitAmt = Number(b.amount || 0);
+            const spentAmt = Number(b.spent || 0);
+            const pct = limitAmt > 0 ? Math.min(100, Math.round((spentAmt / limitAmt) * 100)) : 0;
+            const fillCls = pct >= 100 ? "danger" : (pct >= 80 ? "warn" : "");
+            return (
+              '<tr class="clickable" data-userid="' + Number(b.user_id) + '">' +
+                '<td><strong>' + escHtml(b.user_name) + '</strong><div class="sub-line">' + escHtml(b.user_email) + "</div></td>" +
+                "<td>" + escHtml(b.category_name || "Overall Monthly") + "</td>" +
+                '<td class="mono">' + escHtml(String(b.month).padStart(2, "0") + "/" + b.year) + "</td>" +
+                "<td><strong>" + fmtMoney(spentAmt, b.currency_symbol) + "</strong> / " + fmtMoney(limitAmt, b.currency_symbol) + "</td>" +
+                '<td><div>' + pct + '%</div><div class="progress-track"><div class="progress-fill ' + fillCls + '" style="width:' + pct + '%"></div></div></td>' +
+              "</tr>"
+            );
+          }).join("");
+        }
+
+        // Goals
+        const goals = data.recent_goals || [];
+        const goalsBody = document.getElementById("goalsBody");
+        if (!goals.length) {
+          goalsBody.innerHTML = '<tr><td colspan="4" class="empty-state">No savings goals created yet.</td></tr>';
+        } else {
+          goalsBody.innerHTML = goals.map(function (g) {
+            const done = Number(g.is_completed) === 1;
+            return (
+              '<tr class="clickable" data-userid="' + Number(g.user_id) + '">' +
+                '<td><strong>' + escHtml(g.user_name) + '</strong><div class="sub-line">' + escHtml(g.user_email) + "</div></td>" +
+                '<td><strong>' + escHtml(g.title) + '</strong><div class="sub-line">Target Date: ' + escHtml(g.target_date || "Flexible") + "</div></td>" +
+                "<td><strong>" + fmtMoney(g.current_amount, g.currency_symbol) + "</strong> / " + fmtMoney(g.target_amount, g.currency_symbol) + "</td>" +
+                "<td>" + (done ? '<span class="badge green">COMPLETED</span>' : '<span class="badge blue">ACTIVE</span>') + "</td>" +
+              "</tr>"
+            );
+          }).join("");
+        }
+
+        // Bills
+        const bills = data.recent_bills || [];
+        const billsBody = document.getElementById("billsBody");
+        if (!bills.length) {
+          billsBody.innerHTML = '<tr><td colspan="4" class="empty-state">No recurring bills configured yet.</td></tr>';
+        } else {
+          billsBody.innerHTML = bills.map(function (r) {
+            return (
+              '<tr class="clickable" data-userid="' + Number(r.user_id) + '">' +
+                '<td><strong>' + escHtml(r.user_name) + '</strong><div class="sub-line">' + escHtml(r.user_email) + "</div></td>" +
+                '<td><strong>' + escHtml(r.title) + '</strong><div class="sub-line">' + escHtml(r.category_name || "Bill") + " • " + escHtml(r.account_name || "-") + "</div></td>" +
+                '<td>' + escHtml(r.frequency || "MONTHLY") + '<div class="sub-line">Next: ' + escHtml(r.next_due_date || ("Day " + (r.due_day || "-"))) + "</div></td>" +
+                '<td><strong>' + fmtMoney(r.amount, r.currency_symbol) + "</strong>" + (Number(r.is_active) === 1 ? "" : ' <span class="badge muted">Paused</span>') + "</td>" +
+              "</tr>"
+            );
+          }).join("");
+        }
+
+        // System Health
+        const health = data.system_health || {};
+        const healthLabels = {
+          has_brevo_key: "Brevo Email API",
+          has_resend_key: "Resend Email API",
+          has_gmail_webhook: "Gmail Apps Webhook",
+          has_smtp_creds: "SMTP Fallback Creds",
+          has_gemini_key: "Gemini AI Mentor",
+          has_groq_key: "Groq AI Fallback",
+          has_explicit_admin_key: "Dedicated ADMIN_SECRET_KEY"
+        };
+        document.getElementById("healthGrid").innerHTML = Object.keys(healthLabels).map(function (k) {
+          const ok = Boolean(health[k]);
+          return (
+            '<div class="health-item">' +
+              "<span>" + escHtml(healthLabels[k]) + "</span>" +
+              (ok ? '<span class="badge green">READY</span>' : '<span class="badge amber">UNSET</span>') +
+            "</div>"
+          );
+        }).join("");
+
+        // Notifications
+        const notifs = data.recent_notifications || [];
+        const notifBody = document.getElementById("notificationsBody");
+        if (!notifs.length) {
+          notifBody.innerHTML = '<tr><td colspan="4" class="empty-state">No notifications generated yet.</td></tr>';
+        } else {
+          notifBody.innerHTML = notifs.map(function (n) {
+            return (
+              '<tr class="clickable" data-userid="' + Number(n.user_id) + '">' +
+                '<td><strong>' + escHtml(n.user_name) + "</strong></td>" +
+                "<td>" + severityBadge(n.severity) + "</td>" +
+                '<td><strong>' + escHtml(n.title) + '</strong><div class="sub-line">' + escHtml(n.message) + "</div></td>" +
+                '<td class="mono">' + fmtTime(n.created_at) + "</td>" +
+              "</tr>"
+            );
+          }).join("");
+        }
+
+        // Financial Alerts
+        const finAlerts = data.recent_fin_alerts || [];
+        const finAlertsBody = document.getElementById("finAlertsBody");
+        if (!finAlerts.length) {
+          finAlertsBody.innerHTML = '<tr><td colspan="4" class="empty-state">No financial anomaly alerts yet.</td></tr>';
+        } else {
+          finAlertsBody.innerHTML = finAlerts.map(function (a) {
+            return (
+              '<tr class="clickable" data-userid="' + Number(a.user_id) + '">' +
+                '<td><strong>' + escHtml(a.user_name) + "</strong></td>" +
+                "<td>" + severityBadge(a.severity) + '<div class="sub-line">' + escHtml(a.alert_type) + "</div></td>" +
+                '<td><strong>' + escHtml(a.title) + '</strong><div class="sub-line">' + escHtml(a.message) + (a.supporting_metric ? " (" + escHtml(a.supporting_metric) + ")" : "") + "</div></td>" +
+                '<td class="mono">' + fmtTime(a.created_at) + "</td>" +
+              "</tr>"
+            );
+          }).join("");
+        }
+
+        document.getElementById("lastUpdatedLabel").textContent = "Updated " + new Date().toLocaleTimeString();
+      }
+
+      function renderUsersDirectory(users) {
+        const body = document.getElementById("usersDirectoryBody");
+        if (!users.length) {
+          body.innerHTML = '<tr><td colspan="8" class="empty-state">No users matched your current search or filter.</td></tr>';
+          return;
+        }
+        body.innerHTML = users.map(function (u) {
+          const verified = Number(u.is_verified) === 1
+            ? '<span class="badge green">Verified</span>'
+            : '<span class="badge amber">Unverified</span>';
+          const pin = Number(u.is_pin_enabled) === 1 ? '<span class="badge blue">PIN On</span>' : '<span class="badge muted">No PIN</span>';
+          return (
+            '<tr class="clickable" data-userid="' + Number(u.id) + '">' +
+              '<td><strong>#' + Number(u.id) + " " + escHtml(u.name || "User") + '</strong><div class="sub-line">Currency: ' + escHtml(u.currency_code || "INR") + " (" + escHtml(u.currency_symbol || "₹") + ")</div></td>" +
+              '<td><strong>' + escHtml(u.email) + '</strong><div class="sub-line">' + escHtml(u.phone || "No phone") + " • " + pin + "</div></td>" +
+              "<td>" + verified + "</td>" +
+              '<td><div class="mono">Active: ' + fmtTime(u.last_active_at) + '</div><div class="sub-line mono">Login: ' + fmtTime(u.last_login_at) + "<br/>Joined: " + fmtTime(u.created_at) + "</div></td>" +
+              '<td><strong>' + fmtMoney(u.total_balance, u.currency_symbol) + "</strong></td>" +
+              '<td><strong>' + fmtInt(u.tx_count) + ' tx</strong><div class="sub-line">' + fmtMoney(u.total_spent, u.currency_symbol) + "</div></td>" +
+              '<td><div class="sub-line">B:' + fmtInt(u.budget_count) + " G:" + fmtInt(u.goal_count) + " R:" + fmtInt(u.bill_count) + " N:" + fmtInt(u.notif_count) + "</div></td>" +
+              '<td><button type="button" class="btn-chip" data-userid="' + Number(u.id) + '">Inspect &rarr;</button></td>' +
+            "</tr>"
+          );
+        }).join("");
+      }
+
+      async function loadOverview(silent) {
+        try {
+          const resp = await adminFetch("/api/v1/admin/overview");
+          const data = await resp.json();
+          if (!data.success) {
+            if (!silent) showToast(data.error || "Failed to refresh telemetry");
+            return;
+          }
+          renderOverview(data);
+        } catch (err) {
+          if (err && err.message !== "Unauthorized" && !silent) {
+            showToast("Network error while refreshing telemetry.");
+          }
+        }
+      }
+
+      async function loadFilteredUsers() {
+        try {
+          const qs = new URLSearchParams({
+            search: currentSearchTerm,
+            filter: currentUserFilter,
+            limit: "150",
+            offset: "0"
+          });
+          const resp = await adminFetch("/api/v1/admin/users?" + qs.toString());
+          const data = await resp.json();
+          if (data.success) {
+            renderUsersDirectory(data.users || []);
+          }
+        } catch (err) {
+          if (err && err.message !== "Unauthorized") {
+            showToast("Could not search users right now.");
+          }
+        }
+      }
+
+      async function openUserInspector(userId) {
+        if (!userId) return;
+        inspectorModal.classList.add("open");
+        inspectorTitle.textContent = "Loading User #" + userId + "...";
+        inspectorSub.textContent = "Fetching wallets, transactions, budgets, goals, bills, alerts & OTP logs";
+        inspectorBody.innerHTML = '<div class="empty-state">Fetching 360&#176; user telemetry...</div>';
+
+        try {
+          const resp = await adminFetch("/api/v1/admin/users/" + encodeURIComponent(userId));
+          const data = await resp.json();
+          if (!data.success) {
+            inspectorBody.innerHTML = '<div class="empty-state">' + escHtml(data.error || "Could not load user.") + "</div>";
+            return;
+          }
+          renderInspectorModal(data);
+        } catch (err) {
+          if (err && err.message !== "Unauthorized") {
+            inspectorBody.innerHTML = '<div class="empty-state">Network error loading user details.</div>';
+          }
+        }
+      }
+
+      function renderInspectorModal(data) {
+        const p = data.profile || {};
+        const sym = p.currency_symbol || "₹";
+        const accounts = data.accounts || [];
+        const txs = data.transactions || [];
+        const budgets = data.budgets || [];
+        const goals = data.goals || [];
+        const goalTxs = data.goal_transactions || [];
+        const bills = data.recurring_bills || [];
+        const notifs = data.notifications || [];
+        const finAlerts = data.financial_alerts || [];
+        const otpLogs = data.otp_logs || [];
+
+        const totalBal = accounts.reduce(function (acc, a) {
+          return Number(a.is_active) === 1 ? acc + Number(a.balance || 0) : acc;
+        }, 0);
+        const totalExp = txs.reduce(function (acc, t) {
+          return String(t.transaction_type).toUpperCase() === "EXPENSE" ? acc + Number(t.amount || 0) : acc;
+        }, 0);
+        const totalInc = txs.reduce(function (acc, t) {
+          return String(t.transaction_type).toUpperCase() === "INCOME" ? acc + Number(t.amount || 0) : acc;
+        }, 0);
+
+        inspectorTitle.innerHTML =
+          escHtml(p.name || "User") +
+          ' <span class="badge muted" style="vertical-align:middle;">#' + Number(p.id) + "</span> " +
+          (Number(p.is_verified) === 1 ? '<span class="badge green">Verified</span>' : '<span class="badge amber">Unverified</span>');
+
+        inspectorSub.innerHTML =
+          escHtml(p.email) +
+          (p.phone ? " • " + escHtml(p.phone) : "") +
+          " • Joined: " + fmtTime(p.created_at) +
+          " • Last Login: " + fmtTime(p.last_login_at) +
+          " • Last Active: " + fmtTime(p.last_active_at);
+
+        let html =
+          '<div class="inspector-stats">' +
+            '<div class="mini-stat"><div class="label">Wallet Balance</div><div class="val">' + fmtMoney(totalBal, sym) + "</div></div>" +
+            '<div class="mini-stat"><div class="label">Expenses Logged</div><div class="val">' + fmtMoney(totalExp, sym) + "</div></div>" +
+            '<div class="mini-stat"><div class="label">Income Logged</div><div class="val">' + fmtMoney(totalInc, sym) + "</div></div>" +
+            '<div class="mini-stat"><div class="label">Transactions</div><div class="val">' + fmtInt(txs.length) + "</div></div>" +
+            '<div class="mini-stat"><div class="label">Security</div><div class="val">' + (Number(p.is_pin_enabled) === 1 ? "PIN Enabled" : "Password Only") + "</div></div>" +
+            '<div class="mini-stat"><div class="label">OTP Events</div><div class="val">' + fmtInt(otpLogs.length) + "</div></div>" +
+          "</div>";
+
+        html +=
+          '<div class="subtabs" id="modalSubtabs">' +
+            '<button type="button" class="filter-pill active" data-msub="wallets">Wallets &amp; Transactions (' + fmtInt(txs.length) + ")</button>" +
+            '<button type="button" class="filter-pill" data-msub="planning">Budgets (' + fmtInt(budgets.length) + "), Goals (" + fmtInt(goals.length) + "), Bills (" + fmtInt(bills.length) + ")</button>" +
+            '<button type="button" class="filter-pill" data-msub="alerts">Alerts &amp; Notifications (' + fmtInt(notifs.length + finAlerts.length) + ")</button>" +
+            '<button type="button" class="filter-pill" data-msub="otp">OTP History (' + fmtInt(otpLogs.length) + ")</button>" +
+          "</div>";
+
+        // Sub-panel 1: Wallets + Transactions
+        html += '<div class="msub-panel" data-mpanel="wallets">';
+        html += '<div class="panel-card"><div class="panel-head"><h3 class="panel-title">Accounts / Wallets (' + fmtInt(accounts.length) + ')</h3></div><div class="table-scroll"><table><thead><tr><th>Wallet</th><th>Type</th><th>Balance</th><th>Status</th></tr></thead><tbody>';
+        if (!accounts.length) {
+          html += '<tr><td colspan="4" class="empty-state">No wallets found.</td></tr>';
+        } else {
+          html += accounts.map(function (a) {
+            return "<tr><td><strong>" + escHtml(a.name) + "</strong></td><td>" + escHtml(a.account_type || a.type || "-") + "</td><td><strong>" + fmtMoney(a.balance, sym) + "</strong></td><td>" + (Number(a.is_active) === 1 ? '<span class="badge green">Active</span>' : '<span class="badge muted">Archived</span>') + "</td></tr>";
+          }).join("");
+        }
+        html += "</tbody></table></div></div>";
+
+        html += '<div class="panel-card"><div class="panel-head"><h3 class="panel-title">Transactions History (' + fmtInt(txs.length) + ')</h3></div><div class="table-scroll"><table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Wallet</th><th>Note</th><th>Amount</th></tr></thead><tbody>';
+        if (!txs.length) {
+          html += '<tr><td colspan="6" class="empty-state">User has not logged any transactions yet.</td></tr>';
+        } else {
+          html += txs.map(function (t) {
+            const w = t.target_account_name ? escHtml(t.account_name || "-") + " &rarr; " + escHtml(t.target_account_name) : escHtml(t.account_name || "-");
+            return '<tr><td class="mono">' + escHtml(t.date || "") + "</td><td>" + txTypeBadge(t.transaction_type) + "</td><td>" + escHtml(t.category_name || "General") + (t.subcategory_name ? " • " + escHtml(t.subcategory_name) : "") + "</td><td>" + w + "</td><td>" + escHtml(t.note || t.tag || "-") + "</td><td><strong>" + fmtMoney(t.amount, sym) + "</strong></td></tr>";
+          }).join("");
+        }
+        html += "</tbody></table></div></div></div>";
+
+        // Sub-panel 2: Budgets, Goals, Bills
+        html += '<div class="msub-panel" data-mpanel="planning" style="display:none;">';
+        html += '<div class="panel-card"><div class="panel-head"><h3 class="panel-title">Budgets (' + fmtInt(budgets.length) + ')</h3></div><div class="table-scroll"><table><thead><tr><th>Category</th><th>Month/Year</th><th>Spent / Limit</th></tr></thead><tbody>';
+        html += budgets.length ? budgets.map(function (b) {
+          return "<tr><td><strong>" + escHtml(b.category_name) + '</strong></td><td class="mono">' + escHtml(String(b.month).padStart(2, "0") + "/" + b.year) + "</td><td><strong>" + fmtMoney(b.spent, sym) + "</strong> / " + fmtMoney(b.amount, sym) + "</td></tr>";
+        }).join("") : '<tr><td colspan="3" class="empty-state">No budgets set.</td></tr>';
+        html += "</tbody></table></div></div>";
+
+        html += '<div class="panel-card"><div class="panel-head"><h3 class="panel-title">Savings Goals (' + fmtInt(goals.length) + ')</h3></div><div class="table-scroll"><table><thead><tr><th>Goal</th><th>Saved / Target</th><th>Target Date</th><th>Status</th></tr></thead><tbody>';
+        html += goals.length ? goals.map(function (g) {
+          return "<tr><td><strong>" + escHtml(g.title) + "</strong></td><td><strong>" + fmtMoney(g.current_amount, sym) + "</strong> / " + fmtMoney(g.target_amount, sym) + '</td><td class="mono">' + escHtml(g.target_date || "Flexible") + "</td><td>" + (Number(g.is_completed) === 1 ? '<span class="badge green">Done</span>' : '<span class="badge blue">Active</span>') + "</td></tr>";
+        }).join("") : '<tr><td colspan="4" class="empty-state">No savings goals yet.</td></tr>';
+        html += "</tbody></table></div></div>";
+
+        if (goalTxs.length) {
+          html += '<div class="panel-card"><div class="panel-head"><h3 class="panel-title">Goal Contributions (' + fmtInt(goalTxs.length) + ')</h3></div><div class="table-scroll"><table><thead><tr><th>Goal</th><th>Type</th><th>Amount</th><th>Date</th></tr></thead><tbody>';
+          html += goalTxs.map(function (gt) {
+            return "<tr><td><strong>" + escHtml(gt.goal_title || ("Goal #" + gt.goal_id)) + "</strong></td><td>" + escHtml(gt.type) + "</td><td><strong>" + fmtMoney(gt.amount, sym) + '</strong></td><td class="mono">' + fmtTime(gt.created_at) + "</td></tr>";
+          }).join("");
+          html += "</tbody></table></div></div>";
+        }
+
+        html += '<div class="panel-card"><div class="panel-head"><h3 class="panel-title">Recurring Bills (' + fmtInt(bills.length) + ')</h3></div><div class="table-scroll"><table><thead><tr><th>Bill</th><th>Cycle</th><th>Next Due</th><th>Amount</th></tr></thead><tbody>';
+        html += bills.length ? bills.map(function (r) {
+          return "<tr><td><strong>" + escHtml(r.title) + "</strong></td><td>" + escHtml(r.frequency || "-") + '</td><td class="mono">' + escHtml(r.next_due_date || ("Day " + (r.due_day || "-"))) + "</td><td><strong>" + fmtMoney(r.amount, sym) + "</strong></td></tr>";
+        }).join("") : '<tr><td colspan="4" class="empty-state">No recurring bills yet.</td></tr>';
+        html += "</tbody></table></div></div></div>";
+
+        // Sub-panel 3: Alerts & Notifications
+        html += '<div class="msub-panel" data-mpanel="alerts" style="display:none;">';
+        html += '<div class="panel-card"><div class="panel-head"><h3 class="panel-title">AI Financial Alerts (' + fmtInt(finAlerts.length) + ')</h3></div><div class="table-scroll"><table><thead><tr><th>Severity</th><th>Title &amp; Message</th><th>Time</th></tr></thead><tbody>';
+        html += finAlerts.length ? finAlerts.map(function (a) {
+          return "<tr><td>" + severityBadge(a.severity) + '</td><td><strong>' + escHtml(a.title) + '</strong><div class="sub-line">' + escHtml(a.message) + '</div></td><td class="mono">' + fmtTime(a.created_at) + "</td></tr>";
+        }).join("") : '<tr><td colspan="3" class="empty-state">No financial alerts triggered for this user.</td></tr>';
+        html += "</tbody></table></div></div>";
+
+        html += '<div class="panel-card"><div class="panel-head"><h3 class="panel-title">Notifications (' + fmtInt(notifs.length) + ')</h3></div><div class="table-scroll"><table><thead><tr><th>Type</th><th>Notification</th><th>Time</th></tr></thead><tbody>';
+        html += notifs.length ? notifs.map(function (n) {
+          return "<tr><td>" + severityBadge(n.type) + '</td><td><strong>' + escHtml(n.title) + '</strong><div class="sub-line">' + escHtml(n.message) + '</div></td><td class="mono">' + fmtTime(n.created_at) + "</td></tr>";
+        }).join("") : '<tr><td colspan="3" class="empty-state">No notifications found.</td></tr>';
+        html += "</tbody></table></div></div></div>";
+
+        // Sub-panel 4: OTP History
+        html += '<div class="msub-panel" data-mpanel="otp" style="display:none;">';
+        html += '<div class="panel-card"><div class="panel-head"><h3 class="panel-title">OTP Verification History (' + fmtInt(otpLogs.length) + ')</h3></div><div class="table-scroll"><table><thead><tr><th>Time (UTC)</th><th>Flow</th><th>Provider</th><th>Status</th><th>Masked Code</th><th>IP</th></tr></thead><tbody>';
+        html += otpLogs.length ? otpLogs.map(function (o) {
+          return '<tr><td class="mono">' + fmtTime(o.created_at) + '</td><td><span class="badge muted">' + escHtml(o.flow_type) + "</span></td><td>" + escHtml(o.channel) + " • " + escHtml(o.provider) + "</td><td>" + statusBadgeForOtp(o.status) + '</td><td class="mono">' + escHtml(o.masked_code || "--") + '</td><td class="mono">' + escHtml(o.ip_address || "-") + "</td></tr>";
+        }).join("") : '<tr><td colspan="6" class="empty-state">No OTP dispatch events recorded for this user yet.</td></tr>';
+        html += "</tbody></table></div></div></div>";
+
+        inspectorBody.innerHTML = html;
+
+        inspectorBody.querySelectorAll("#modalSubtabs .filter-pill").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const target = btn.getAttribute("data-msub");
+            inspectorBody.querySelectorAll("#modalSubtabs .filter-pill").forEach(function (b) {
+              b.classList.toggle("active", b === btn);
+            });
+            inspectorBody.querySelectorAll(".msub-panel").forEach(function (pEl) {
+              pEl.style.display = pEl.getAttribute("data-mpanel") === target ? "block" : "none";
+            });
+          });
+        });
+      }
+
+      // Click delegation for clickable rows & inspect buttons
+      document.addEventListener("click", function (ev) {
+        const target = ev.target.closest("[data-userid]");
+        if (target && adminShell.style.display !== "none") {
+          const uid = target.getAttribute("data-userid");
+          if (uid) openUserInspector(uid);
+        }
+      });
+
+      closeInspectorBtn.addEventListener("click", function () {
+        inspectorModal.classList.remove("open");
+      });
+      inspectorModal.addEventListener("click", function (ev) {
+        if (ev.target === inspectorModal) inspectorModal.classList.remove("open");
+      });
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape" && inspectorModal.classList.contains("open")) {
+          inspectorModal.classList.remove("open");
+        }
+      });
+
+      // Filters & Search
+      document.querySelectorAll("#userFilterGroup .filter-pill").forEach(function (pill) {
+        pill.addEventListener("click", function () {
+          currentUserFilter = pill.getAttribute("data-filter") || "all";
+          document.querySelectorAll("#userFilterGroup .filter-pill").forEach(function (p) {
+            p.classList.toggle("active", p === pill);
+          });
+          loadFilteredUsers();
+        });
+      });
+
+      userSearchInput.addEventListener("input", function () {
+        currentSearchTerm = userSearchInput.value.trim();
+        clearTimeout(searchDebounce);
+        searchDebounce = setTimeout(function () {
+          loadFilteredUsers();
+        }, 250);
+      });
+
+      // Auto-Refresh loop
+      function startAutoRefresh() {
+        stopAutoRefresh();
+        if (!autoRefreshEnabled) return;
+        autoRefreshTimer = setInterval(function () {
+          loadOverview(true);
+          if (currentTab === "users" && (currentSearchTerm || currentUserFilter !== "all")) {
+            loadFilteredUsers();
+          }
+        }, 30000);
+      }
+
+      function stopAutoRefresh() {
+        if (autoRefreshTimer) {
+          clearInterval(autoRefreshTimer);
+          autoRefreshTimer = null;
+        }
+      }
+
+      autoRefreshBtn.addEventListener("click", function () {
+        autoRefreshEnabled = !autoRefreshEnabled;
+        autoRefreshBtn.classList.toggle("active", autoRefreshEnabled);
+        autoRefreshBtn.textContent = autoRefreshEnabled ? "Auto-Refresh: ON (30s)" : "Auto-Refresh: OFF";
+        if (autoRefreshEnabled) {
+          startAutoRefresh();
+          showToast("Live 30s auto-refresh enabled");
+        } else {
+          stopAutoRefresh();
+          showToast("Auto-refresh paused");
+        }
+      });
+
+      refreshBtn.addEventListener("click", async function () {
+        showToast("Syncing telemetry...");
+        await loadOverview(false);
+        if (currentTab === "users" && (currentSearchTerm || currentUserFilter !== "all")) {
+          await loadFilteredUsers();
+        }
+      });
+
+      csvExportBtn.addEventListener("click", async function () {
+        try {
+          showToast("Preparing secure CSV export...");
+          const resp = await adminFetch("/api/v1/admin/export/users.csv");
+          if (!resp.ok) {
+            showToast("CSV export failed.");
+            return;
+          }
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "expense_tracker_users_telemetry.csv";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast("Users telemetry CSV downloaded!");
+        } catch (err) {
+          if (err && err.message !== "Unauthorized") {
+            showToast("Failed to download CSV.");
+          }
+        }
+      });
+
+      logoutBtn.addEventListener("click", function () {
+        lockConsole("");
+      });
+
+      function enterConsole() {
+        clearAuthError();
+        authGate.style.display = "none";
+        adminShell.style.display = "flex";
+        loadOverview(false);
+        startAutoRefresh();
+      }
+
+      adminLoginForm.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        clearAuthError();
+        const key = adminKeyInput.value.trim();
+        if (!key) {
+          showAuthError("Please enter the Owner Admin Key.");
+          return;
+        }
+        adminLoginBtn.disabled = true;
+        adminLoginBtn.textContent = "Verifying...";
+        try {
+          const resp = await fetch("/api/v1/admin/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ admin_key: key })
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.success || !data.admin_token) {
+            showAuthError(data.error || "Invalid Owner Admin Key.");
+            return;
+          }
+          adminToken = data.admin_token;
+          sessionStorage.setItem(TOKEN_KEY, adminToken);
+          adminKeyInput.value = "";
+          enterConsole();
+        } catch (err) {
+          showAuthError("Network error contacting server. Please retry.");
+        } finally {
+          adminLoginBtn.disabled = false;
+          adminLoginBtn.textContent = "Unlock Dashboard";
+        }
+      });
+
+      // Boot: resume existing admin token if valid
+      (async function boot() {
+        if (!adminToken) return;
+        try {
+          const resp = await fetch("/api/v1/admin/verify", {
+            headers: { Authorization: "Bearer " + adminToken }
+          });
+          if (resp.ok) {
+            const d = await resp.json();
+            if (d && d.success) {
+              enterConsole();
+              return;
+            }
+          }
+        } catch (e) {
+          // ignore and prompt login
+        }
+        adminToken = "";
+        sessionStorage.removeItem(TOKEN_KEY);
+      })();
+    })();
+  </script>
+</body>
+</html>

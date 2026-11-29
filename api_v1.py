@@ -113,6 +113,8 @@ def token_required(f):
         conn = None
         try:
             payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+            if payload.get("purpose") or payload.get("type") not in (None, "access"):
+                return jsonify({"success": False, "error": "Invalid token type for this resource"}), 401
             user_id = int(payload.get("sub"))
             conn = database.get_db_connection()
             user = conn.execute(
@@ -1220,6 +1222,83 @@ def login_verify_otp():
         },
         "bootstrap": bootstrap
     }), 200
+
+
+@api_v1.route('/auth/refresh', methods=['POST'])
+def refresh_auth_session():
+    """
+    Rolling silent session renewal:
+    Exchanges a valid 60-day refresh_token for a fresh 7-day access_token and fresh 60-day refresh_token
+    so users remain seamlessly signed in across server restarts, app updates, and long-term usage.
+    """
+    client_ip = _get_client_ip()
+    if check_security_rate_limit(f"refresh_ip:{client_ip}", max_attempts=25, window_seconds=300):
+        return jsonify({"success": False, "error": "Too many refresh attempts. Please sign in again."}), 429
+
+    data = request.get_json() or {}
+    refresh_tok = (data.get("refresh_token") or "").strip()
+    if not refresh_tok:
+        return jsonify({"success": False, "error": "Refresh token is required"}), 400
+
+    conn = None
+    try:
+        payload = jwt.decode(refresh_tok, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        if payload.get("type") != "refresh":
+            record_security_failed_attempt(f"refresh_ip:{client_ip}")
+            return jsonify({"success": False, "error": "Invalid refresh token"}), 401
+        user_id = int(payload.get("sub"))
+
+        conn = database.get_db_connection()
+        user = conn.execute(
+            "SELECT id, name, email, phone, currency_symbol, is_verified FROM users WHERE id = ?",
+            (user_id,)
+        ).fetchone()
+        if not user:
+            record_security_failed_attempt(f"refresh_ip:{client_ip}")
+            return jsonify({"success": False, "error": "User does not exist"}), 401
+
+        try:
+            cur = conn.cursor()
+            cur.execute("UPDATE users SET last_active_at = CURRENT_TIMESTAMP WHERE id = ?", (user_id,))
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+    except jwt.ExpiredSignatureError:
+        record_security_failed_attempt(f"refresh_ip:{client_ip}")
+        return jsonify({"success": False, "error": "Session expired. Please log in again."}), 401
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        record_security_failed_attempt(f"refresh_ip:{client_ip}")
+        return jsonify({"success": False, "error": "Invalid refresh token"}), 401
+    except Exception as e:
+        return jsonify({"success": False, "error": f"Token refresh failed ({type(e).__name__})"}), 500
+    finally:
+        if conn:
+            conn.close()
+
+    clear_security_failed_attempts(f"refresh_ip:{client_ip}")
+    new_access, new_refresh = generate_tokens(user_id)
+    return jsonify({
+        "success": True,
+        "access_token": new_access,
+        "refresh_token": new_refresh,
+        "user": dict(user)
+    }), 200
+
+
+@api_v1.route('/auth/upgrade-session', methods=['POST'])
+@token_required
+def upgrade_auth_session():
+    """Upgrades an existing valid access-only client session to carry a rolling refresh_token."""
+    new_access, new_refresh = generate_tokens(request.user["id"])
+    return jsonify({
+        "success": True,
+        "access_token": new_access,
+        "refresh_token": new_refresh
+    }), 200
+
 
 @api_v1.route('/auth/me', methods=['GET'])
 @token_required

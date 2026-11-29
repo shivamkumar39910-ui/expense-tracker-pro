@@ -1,5 +1,5 @@
-// Service Worker for Expense Tracker Pro 2.0 (0ms Instant App Shell PWA v7.0)
-const CACHE_NAME = 'expense-pro-v7.0-cache';
+// Service Worker for Expense Tracker Pro 2.0 (0ms Instant App Shell PWA v7.1)
+const CACHE_NAME = 'expense-pro-v7.1-cache';
 const STATIC_ASSETS = [
   '/mobile',
   '/static/manifest.json',
@@ -47,6 +47,9 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+
+  // 0. Never intercept or cache /admin routes
+  if (url.pathname.startsWith('/admin')) return;
 
   // 1. API endpoints: Strictly Network-Only (never serve stale API responses from SW cache)
   if (url.pathname.startsWith('/api/')) {

@@ -25,7 +25,7 @@
   <meta property="og:image" content="https://expense-tracker-pro-ecl2.onrender.com/static/icons/icon-512.png">
   <meta property="og:url" content="https://expense-tracker-pro-ecl2.onrender.com/">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="app-shell-version" content="v7.0">
+  <meta name="app-shell-version" content="v7.1">
 
   <!-- Instant Synchronous PWA Standalone Detection (Zero-Flicker) -->
   <script>
@@ -5440,6 +5440,24 @@
         return (t && t !== 'undefined' && t !== 'null') ? t : '';
       } catch { return ''; }
     }
+    function _safeStoredRefreshToken() {
+      try {
+        const t = localStorage.getItem('jwt_refresh_token') || '';
+        return (t && t !== 'undefined' && t !== 'null') ? t : '';
+      } catch { return ''; }
+    }
+    function _isTokenExpiringSoon(token, thresholdSeconds = 86400) {
+      if (!token) return false;
+      try {
+        const parts = token.split('.');
+        if (parts.length !== 3) return false;
+        let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        const payload = JSON.parse(atob(b64));
+        if (!payload || !payload.exp) return false;
+        return (payload.exp - Math.floor(Date.now() / 1000)) < thresholdSeconds;
+      } catch { return false; }
+    }
     function _safeStoredUser() {
       try {
         const raw = localStorage.getItem('user_profile');
@@ -5466,6 +5484,7 @@
     // State Store
     const APP_STATE = {
       token: _safeStoredToken(),
+      refreshToken: _safeStoredRefreshToken(),
       user: _safeStoredUser(),
       accounts: [],
       categories: { expense: [], income: [] },
@@ -6115,15 +6134,15 @@
             window.location.reload();
           }
         };
-        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_0'));
+        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_1'));
         navigator.serviceWorker.addEventListener('message', (evt) => {
-          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.0-cache') {
-            triggerSwUpgradeReload('v7_0');
+          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.1-cache') {
+            triggerSwUpgradeReload('v7_1');
           } else if (evt.data && evt.data.type === 'SW_HTML_UPDATED' && evt.data.version) {
             triggerSwUpgradeReload(evt.data.version);
           }
         });
-        navigator.serviceWorker.register('/static/service-worker.js?v=7.0').then(reg => {
+        navigator.serviceWorker.register('/static/service-worker.js?v=7.1').then(reg => {
           reg.update();
         }).catch(() => {});
       }
@@ -6166,7 +6185,34 @@
       }
 
       if (APP_STATE.token && APP_STATE.user) {
-        initializeAppData(false).catch(console.error);
+        const ensureSessionFresh = async () => {
+          if (!navigator.onLine) return;
+          if (!APP_STATE.refreshToken) {
+            try {
+              const upg = await fetch(`${API_BASE}/auth/upgrade-session`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${APP_STATE.token}`
+                }
+              });
+              if (upg.ok) {
+                const ud = await upg.json();
+                if (ud && ud.success && ud.access_token && ud.refresh_token) {
+                  APP_STATE.token = ud.access_token;
+                  APP_STATE.refreshToken = ud.refresh_token;
+                  localStorage.setItem('jwt_access_token', ud.access_token);
+                  localStorage.setItem('jwt_refresh_token', ud.refresh_token);
+                }
+              }
+            } catch (e) {}
+          } else if (_isTokenExpiringSoon(APP_STATE.token, 86400)) {
+            await silentRefreshAccessToken().catch(() => {});
+          }
+        };
+        ensureSessionFresh().finally(() => {
+          initializeAppData(false).catch(console.error);
+        });
         if (navigator.onLine && APP_STATE.offlineQueue && APP_STATE.offlineQueue.length > 0) {
           triggerManualSync().catch(console.warn);
         }
@@ -6724,10 +6770,113 @@
     }
 
     // ----------------------------------------------------
-    // API Data Loaders (with Offline Queue Integration)
+    // API Data Loaders (with Silent Rolling Refresh & Offline Queue)
     // ----------------------------------------------------
+    let _inFlightTokenRefresh = null;
+
+    async function silentRefreshAccessToken() {
+      if (_inFlightTokenRefresh) return _inFlightTokenRefresh;
+
+      _inFlightTokenRefresh = (async () => {
+        if (!APP_STATE.refreshToken) {
+          if (!APP_STATE.token) return { refreshed: false, fatal: true };
+          try {
+            const upg = await fetch(`${API_BASE}/auth/upgrade-session`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${APP_STATE.token}`
+              }
+            });
+            if (upg.status === 401) return { refreshed: false, fatal: true };
+            if (upg.ok) {
+              const ud = await upg.json();
+              if (ud && ud.success && ud.access_token) {
+                APP_STATE.token = ud.access_token;
+                localStorage.setItem('jwt_access_token', ud.access_token);
+                if (ud.refresh_token) {
+                  APP_STATE.refreshToken = ud.refresh_token;
+                  localStorage.setItem('jwt_refresh_token', ud.refresh_token);
+                }
+                return { refreshed: true, fatal: false };
+              }
+            }
+            return { refreshed: false, fatal: false, networkError: true };
+          } catch (e) {
+            return { refreshed: false, fatal: false, networkError: true };
+          }
+        }
+
+        let attempt = 0;
+        while (attempt < 2) {
+          try {
+            const res = await fetch(`${API_BASE}/auth/refresh`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ refresh_token: APP_STATE.refreshToken })
+            });
+            if (res.status === 401 || res.status === 403 || res.status === 400) {
+              return { refreshed: false, fatal: true };
+            }
+            if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+              attempt++;
+              await new Promise(r => setTimeout(r, 1500));
+              continue;
+            }
+            const data = await res.json().catch(() => null);
+            if (res.ok && data && data.success && data.access_token) {
+              APP_STATE.token = data.access_token;
+              localStorage.setItem('jwt_access_token', data.access_token);
+              if (data.refresh_token) {
+                APP_STATE.refreshToken = data.refresh_token;
+                localStorage.setItem('jwt_refresh_token', data.refresh_token);
+              }
+              if (data.user) {
+                APP_STATE.user = Object.assign({}, APP_STATE.user || {}, data.user);
+                localStorage.setItem('user_profile', JSON.stringify(APP_STATE.user));
+              }
+              return { refreshed: true, fatal: false };
+            }
+            return { refreshed: false, fatal: false, networkError: true };
+          } catch (err) {
+            if (attempt === 0 && navigator.onLine) {
+              attempt++;
+              await new Promise(r => setTimeout(r, 1500));
+              continue;
+            }
+            return { refreshed: false, fatal: false, networkError: true };
+          }
+        }
+        return { refreshed: false, fatal: false, networkError: true };
+      })().finally(() => {
+        _inFlightTokenRefresh = null;
+      });
+
+      return _inFlightTokenRefresh;
+    }
+
+    async function authorizedFetch(url, options = {}) {
+      const makeOpts = () => {
+        const hdrs = Object.assign({}, options.headers || {});
+        if (APP_STATE.token) {
+          hdrs['Authorization'] = `Bearer ${APP_STATE.token}`;
+        }
+        return Object.assign({}, options, { headers: hdrs });
+      };
+      let res = await fetch(url, makeOpts());
+      if (res.status === 401) {
+        const rState = await silentRefreshAccessToken();
+        if (rState && rState.refreshed) {
+          res = await fetch(url, makeOpts());
+        } else if (rState && rState.fatal) {
+          logoutUser();
+        }
+      }
+      return res;
+    }
+
     async function apiRequest(endpoint, method = 'GET', body = null) {
-      const isPublicAuthEndpoint = /^\/auth\/(login|register|signup|forgot-password|verify-otp|resend-otp|login-verify-otp)/.test(endpoint);
+      const isPublicAuthEndpoint = /^\/auth\/(login|register|signup|forgot-password|verify-otp|resend-otp|login-verify-otp|refresh)/.test(endpoint);
       const isOfflineQueueEligible = !isPublicAuthEndpoint &&
         (method === 'POST' || method === 'DELETE') &&
         (endpoint === '/transactions' || endpoint.startsWith('/transactions/'));
@@ -6749,6 +6898,7 @@
 
       const isRetryableWakeup = (method === 'GET') || /^\/auth\/(login|signup\/send-otp|forgot-password\/send-otp)/.test(endpoint);
       let attempt = 0;
+      let refreshAttempted = false;
       while (attempt < 2) {
         try {
           const fetchOpts = {
@@ -6768,6 +6918,20 @@
           if (res.status === 401) {
             if (isPublicAuthEndpoint) {
               return data || { success: false, error: 'Invalid credentials or verification code.' };
+            }
+            if (!refreshAttempted) {
+              refreshAttempted = true;
+              const rState = await silentRefreshAccessToken();
+              if (rState && rState.refreshed) {
+                headers['Authorization'] = `Bearer ${APP_STATE.token}`;
+                continue;
+              }
+              if (rState && !rState.fatal) {
+                return method === 'GET' ? null : {
+                  success: false,
+                  error: 'Server is restarting. Please retry in a moment.'
+                };
+              }
             }
             logoutUser();
             return null;
@@ -12224,8 +12388,14 @@
       if (typeof userGoals !== 'undefined') userGoals = [];
 
       APP_STATE.token = res.access_token;
+      APP_STATE.refreshToken = res.refresh_token || '';
       APP_STATE.user = res.user;
       localStorage.setItem('jwt_access_token', res.access_token);
+      if (res.refresh_token) {
+        localStorage.setItem('jwt_refresh_token', res.refresh_token);
+      } else {
+        localStorage.removeItem('jwt_refresh_token');
+      }
       localStorage.setItem('user_profile', JSON.stringify(res.user));
       APP_STATE.pinUnlockedThisSession = true;
       sessionStorage.setItem('pin_unlocked_session', 'true');
@@ -13530,11 +13700,10 @@
       const itemsToSync = [...APP_STATE.offlineQueue];
 
       try {
-        const res = await fetch(`${API_BASE}/sync/batch`, {
+        const res = await authorizedFetch(`${API_BASE}/sync/batch`, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${APP_STATE.token}`
+            'Content-Type': 'application/json'
           },
           body: JSON.stringify({ items: itemsToSync })
         });
@@ -14057,9 +14226,7 @@
     async function downloadCsvExport() {
       if (!APP_STATE.token) return;
       try {
-        const res = await fetch(`${API_BASE}/reports/export/csv`, {
-          headers: { 'Authorization': `Bearer ${APP_STATE.token}` }
-        });
+        const res = await authorizedFetch(`${API_BASE}/reports/export/csv`);
         const blob = await res.blob();
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -14557,11 +14724,8 @@
       formData.append('receipt_image', file);
 
       try {
-        const res = await fetch(`${API_BASE}/receipts/scan`, {
+        const res = await authorizedFetch(`${API_BASE}/receipts/scan`, {
           method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${APP_STATE.token}`
-          },
           body: formData
         }).then(r => r.json());
 
@@ -15172,6 +15336,7 @@
     function logoutUser() {
       hidePinLockOverlay();
       localStorage.removeItem('jwt_access_token');
+      localStorage.removeItem('jwt_refresh_token');
       localStorage.removeItem('user_profile');
       localStorage.removeItem('cached_bootstrap');
       localStorage.removeItem('cached_accounts');
@@ -15184,6 +15349,7 @@
       LOCAL_TOMBSTONES.clearAll();
       LOCAL_PENDING_OPS.clearAll();
       APP_STATE.token = '';
+      APP_STATE.refreshToken = '';
       APP_STATE.user = null;
       APP_STATE.offlineQueue = [];
       APP_STATE.transactions = [];

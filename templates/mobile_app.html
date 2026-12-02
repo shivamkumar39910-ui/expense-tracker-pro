@@ -25,7 +25,7 @@
   <meta property="og:image" content="https://expense-tracker-pro-ecl2.onrender.com/static/icons/icon-512.png">
   <meta property="og:url" content="https://expense-tracker-pro-ecl2.onrender.com/">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="app-shell-version" content="v7.3">
+  <meta name="app-shell-version" content="v7.4">
 
   <!-- Instant Synchronous PWA Standalone Detection (Zero-Flicker) -->
   <script>
@@ -2389,6 +2389,35 @@
       background: #EEF2FF !important;
       border: 1.5px solid #A5B4FC !important;
       color: #3730A3 !important;
+    }
+    .ai-speak-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      background: rgba(139, 92, 246, 0.14);
+      border: 1px solid rgba(139, 92, 246, 0.3);
+      color: var(--color-purple-text);
+      transition: all 0.15s ease;
+    }
+    .ai-speak-btn.speaking {
+      background: rgba(16, 185, 129, 0.16) !important;
+      border-color: rgba(16, 185, 129, 0.45) !important;
+      color: #10B981 !important;
+    }
+    body.theme-light .ai-speak-btn {
+      background: #F5F3FF !important;
+      border: 1px solid #C4B5FD !important;
+      color: #5B21B6 !important;
+    }
+    body.theme-light .ai-speak-btn.speaking {
+      background: #ECFDF5 !important;
+      border-color: #6EE7B7 !important;
+      color: #047857 !important;
     }
     body.theme-light #btnAiMic {
       background: rgba(0, 0, 0, 0.06) !important;
@@ -6139,15 +6168,15 @@
             window.location.reload();
           }
         };
-        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_3'));
+        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_4'));
         navigator.serviceWorker.addEventListener('message', (evt) => {
-          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.3-cache') {
-            triggerSwUpgradeReload('v7_3');
+          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.4-cache') {
+            triggerSwUpgradeReload('v7_4');
           } else if (evt.data && evt.data.type === 'SW_HTML_UPDATED' && evt.data.version) {
             triggerSwUpgradeReload(evt.data.version);
           }
         });
-        navigator.serviceWorker.register('/static/service-worker.js?v=7.3').then(reg => {
+        navigator.serviceWorker.register('/static/service-worker.js?v=7.4').then(reg => {
           reg.update();
         }).catch(() => {});
       }
@@ -15503,6 +15532,20 @@
         aiBubble.appendChild(actionWrap);
       }
 
+      const rawSpokenText = (data.spoken_text || data.reply || '').trim();
+      if (rawSpokenText) {
+        const speakFooter = document.createElement('div');
+        speakFooter.style.cssText = 'display:flex; align-items:center; justify-content:flex-start; margin-top:8px; padding-top:6px; border-top:1px solid rgba(148,163,184,0.14);';
+        const speakBtn = document.createElement('button');
+        speakBtn.type = 'button';
+        speakBtn.className = 'ai-speak-btn';
+        speakBtn.setAttribute('aria-label', 'Suniye');
+        speakBtn.innerHTML = '<span class="material-icons-round" style="font-size:15px;">volume_up</span><span>Suniye</span>';
+        speakBtn.onclick = () => readMessageAloud(rawSpokenText, speakBtn, data.lang_mode || '');
+        speakFooter.appendChild(speakBtn);
+        aiBubble.appendChild(speakFooter);
+      }
+
       botContainer.appendChild(aiBubble);
 
       if (showChips && Array.isArray(data.followup_chips) && data.followup_chips.length > 0) {
@@ -15708,69 +15751,230 @@
       }
     }
 
-    // Voice Output: Language-Smart Text-to-Speech (Audio Readout 🔊)
+    // Voice Output: Indian Girl Voice Engine (Hindi, Hinglish & English accurate)
+    let _cachedTtsVoices = [];
+    let _activeSpeechSessionId = 0;
+
+    function _refreshTtsVoices() {
+      if (!('speechSynthesis' in window)) return [];
+      try {
+        const list = window.speechSynthesis.getVoices() || [];
+        if (list.length > 0) _cachedTtsVoices = list;
+        return _cachedTtsVoices;
+      } catch (e) {
+        return _cachedTtsVoices;
+      }
+    }
+
+    if ('speechSynthesis' in window) {
+      _refreshTtsVoices();
+      try {
+        window.speechSynthesis.onvoiceschanged = () => _refreshTtsVoices();
+      } catch (e) {}
+    }
+
+    function _detectSpeechLangMode(rawText, explicitLang) {
+      if (explicitLang === 'hi' || explicitLang === 'hinglish' || explicitLang === 'en') {
+        return explicitLang;
+      }
+      const txt = String(rawText || '');
+      if (/[\u0900-\u097F]/.test(txt)) return 'hi';
+      if (/\b(kharch|kharcha|kharche|rupaye|rupay|bacha|bache|mahine|mahina|hafta|aaj|kal|paisa|paise|huye|hua|hain|hai|namaste|batao|bata|kitna|kitne|aapka|aapke|mera|meri|apne|karo|karein|chahiye|sakte|sakta|sabse|zyada)\b/i.test(txt)) {
+        return 'hinglish';
+      }
+      return 'en';
+    }
+
+    function _pickIndianFemaleVoice(langMode) {
+      const voices = _refreshTtsVoices();
+      if (!voices || voices.length === 0) return { voice: null, langTag: langMode === 'en' ? 'en-IN' : 'hi-IN' };
+
+      const maleRe = /\b(rishi|prabhat|madhur|ravi|hemant|kalidas|david|mark|george|daniel|ryan|guy|andrew|brian|christopher|eric|male|man)\b/i;
+      const nonMale = voices.filter(v => !maleRe.test(String(v.name || '')));
+      const pool = nonMale.length > 0 ? nonMale : voices;
+
+      const isHiLang = v => /^hi([-_]|$)/i.test(String(v.lang || '')) || /hindi|हिन्दी/i.test(String(v.name || ''));
+      const isEnInLang = v => /^en[-_]in$/i.test(String(v.lang || '')) || /india/i.test(String(v.name || ''));
+      const hiFemaleRe = /(swara|kalpana|heera|lekha|google\s*हिन्दी|google\s*hindi|female|hia|hie|cfn)/i;
+      const enInFemaleRe = /(neerja|heera|veena|priya|ananya|kavya|ena|enc|end|female|google.*india)/i;
+      const anyEnFemaleRe = /(neerja|veena|samantha|karen|aria|jenny|zira|google uk english female|female)/i;
+
+      if (langMode === 'hi' || langMode === 'hinglish') {
+        // Native Indian Hindi voices (e.g. Microsoft Swara, Google हिन्दी) are bilingual for Devanagari & Hinglish
+        const bestHiFem = pool.find(v => isHiLang(v) && hiFemaleRe.test(String(v.name || '')));
+        if (bestHiFem) return { voice: bestHiFem, langTag: bestHiFem.lang || 'hi-IN' };
+
+        const anyHi = pool.find(v => isHiLang(v));
+        if (anyHi) return { voice: anyHi, langTag: anyHi.lang || 'hi-IN' };
+
+        const fallbackEnInFem = pool.find(v => isEnInLang(v) && enInFemaleRe.test(String(v.name || ''))) || pool.find(v => isEnInLang(v));
+        if (fallbackEnInFem) return { voice: fallbackEnInFem, langTag: fallbackEnInFem.lang || 'en-IN' };
+
+        return { voice: null, langTag: 'hi-IN' };
+      }
+
+      // Pure English mode -> Indian English Female (Neerja, Veena, Heera, Google English India)
+      const bestEnInFem = pool.find(v => isEnInLang(v) && enInFemaleRe.test(String(v.name || '')));
+      if (bestEnInFem) return { voice: bestEnInFem, langTag: bestEnInFem.lang || 'en-IN' };
+
+      const anyEnIn = pool.find(v => isEnInLang(v));
+      if (anyEnIn) return { voice: anyEnIn, langTag: anyEnIn.lang || 'en-IN' };
+
+      const cleanEnFem = pool.find(v => /^en[-_]/i.test(String(v.lang || '')) && anyEnFemaleRe.test(String(v.name || '')));
+      if (cleanEnFem) return { voice: cleanEnFem, langTag: cleanEnFem.lang || 'en-IN' };
+
+      return { voice: null, langTag: 'en-IN' };
+    }
+
+    function _prepareClientSpeechText(rawText, langMode) {
+      let s = String(rawText || '').trim();
+      if (!s) return '';
+
+      const months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+      s = s.replace(/([₹$€£])\s*([\d,]+)(?:\.(\d{1,2}))?/g, (_, symCh, wholeStr, fracStr) => {
+        const whole = String(wholeStr || '').replace(/,/g, '');
+        let unit = '';
+        let subUnit = '';
+        if (symCh === '₹') {
+          unit = langMode === 'hi' ? 'रुपये' : (langMode === 'hinglish' ? 'rupaye' : 'rupees');
+          subUnit = langMode === 'hi' ? 'पैसे' : 'paise';
+        } else if (symCh === '$') {
+          unit = langMode === 'hi' ? 'डॉलर' : (langMode === 'hinglish' ? 'dollar' : 'dollars');
+          subUnit = langMode === 'hi' ? 'सेंट' : 'cents';
+        }
+        if (fracStr && fracStr !== '00') {
+          return `${whole} ${unit} ${parseInt(fracStr, 10)} ${subUnit}`.trim();
+        }
+        return `${whole} ${unit}`.trim();
+      });
+
+      s = s.replace(/\b(20\d{2})-(\d{2})-(\d{2})\b/g, (m, _y, moStr, dyStr) => {
+        const mo = parseInt(moStr, 10);
+        const dy = parseInt(dyStr, 10);
+        return (mo >= 1 && mo <= 12) ? `${dy} ${months[mo]}` : m;
+      });
+
+      s = s.replace(/[*_#`\[\]~>|]/g, '');
+      s = s.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu, '');
+      s = s.replace(/—/g, ', ').replace(/•/g, ', ').replace(/\n+/g, '. ');
+      if (langMode === 'hi') {
+        s = s.replace(/\/दिन/g, ' प्रति दिन').replace(/\/day/gi, ' प्रति दिन').replace(/&/g, ' और ');
+      } else if (langMode === 'hinglish') {
+        s = s.replace(/\/day/gi, ' roz').replace(/\/दिन/g, ' roz').replace(/&/g, ' aur ');
+      } else {
+        s = s.replace(/\/day/gi, ' per day').replace(/\/दिन/g, ' per day').replace(/&/g, ' and ');
+      }
+      s = s.replace(/%/g, ' percent');
+      s = s.replace(/\s*,\s*,+/g, ', ').replace(/\s*\.\s*\.+/g, '. ').replace(/\s+([,.!?।])/g, '$1').replace(/\s+/g, ' ').trim();
+      return s;
+    }
+
+    function _splitSpeechChunks(text, maxLen = 175) {
+      if (!text || text.length <= maxLen) return text ? [text] : [];
+      const parts = (text.match(/[^.!?।]+[.!?।]*/g) || [text]).map(s => s.trim()).filter(Boolean);
+      const chunks = [];
+      let cur = '';
+      for (const p of parts) {
+        if ((cur + ' ' + p).trim().length <= maxLen) {
+          cur = (cur ? cur + ' ' : '') + p;
+        } else {
+          if (cur) chunks.push(cur);
+          if (p.length <= maxLen) {
+            cur = p;
+          } else {
+            const subParts = p.split(/,\s+/);
+            let subCur = '';
+            for (const sp of subParts) {
+              if ((subCur + ', ' + sp).trim().length <= maxLen) {
+                subCur = (subCur ? subCur + ', ' : '') + sp;
+              } else {
+                if (subCur) chunks.push(subCur);
+                subCur = sp;
+              }
+            }
+            cur = subCur;
+          }
+        }
+      }
+      if (cur) chunks.push(cur);
+      return chunks;
+    }
+
+    function _resetSpeakerBtn(btnElement) {
+      if (!btnElement) return;
+      btnElement.classList.remove('speaking');
+      btnElement.innerHTML = '<span class="material-icons-round" style="font-size:15px;">volume_up</span><span>Suniye</span>';
+    }
+
     function stopSpeechSynthesis() {
+      _activeSpeechSessionId++;
       if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+        try { window.speechSynthesis.cancel(); } catch (e) {}
       }
       if (currentActiveSpeakerBtn) {
-        currentActiveSpeakerBtn.innerHTML = '<span class="material-icons-round" style="font-size:16px;">volume_up</span><span>Suniye</span>';
+        _resetSpeakerBtn(currentActiveSpeakerBtn);
         currentActiveSpeakerBtn = null;
       }
     }
 
-    function readMessageAloud(spokenText, btnElement) {
+    function readMessageAloud(spokenText, btnElement, explicitLangMode = '') {
       triggerHaptic('light');
       if (!('speechSynthesis' in window)) {
         showAppToast('Audio readout not supported on this browser.');
         return;
       }
 
-      if (window.speechSynthesis.speaking && currentActiveSpeakerBtn === btnElement) {
+      if ((window.speechSynthesis.speaking || window.speechSynthesis.pending) && currentActiveSpeakerBtn === btnElement) {
         stopSpeechSynthesis();
         return;
       }
 
       stopSpeechSynthesis();
 
-      const textToSpeak = (spokenText || '').replace(/[*_#`•]/g, '').trim();
-      if (!textToSpeak) return;
+      const langMode = _detectSpeechLangMode(spokenText, explicitLangMode);
+      const cleanSpeech = _prepareClientSpeechText(spokenText, langMode);
+      if (!cleanSpeech) return;
 
-      const utter = new SpeechSynthesisUtterance(textToSpeak);
-      utter.rate = 0.96;
-      utter.pitch = 1.0;
+      const chunks = _splitSpeechChunks(cleanSpeech, 175);
+      if (chunks.length === 0) return;
 
-      const isHindiOrHinglish = /[\u0900-\u097F]/.test(textToSpeak) || /\b(kharch|rupaye|bacha|mahine|aaj|kal|paisa|huye|hai|hain|namaste|batao)\b/i.test(textToSpeak);
-      const voices = window.speechSynthesis.getVoices();
-      if (isHindiOrHinglish) {
-        utter.lang = 'hi-IN';
-        const hiVoice = voices.find(v => v.lang && v.lang.toLowerCase().includes('hi'));
-        if (hiVoice) utter.voice = hiVoice;
-      } else {
-        utter.lang = 'en-IN';
-        const enVoice = voices.find(v => v.lang && (v.lang.toLowerCase() === 'en-in' || v.lang.toLowerCase().startsWith('en-')));
-        if (enVoice) utter.voice = enVoice;
+      const sessionId = ++_activeSpeechSessionId;
+      const picked = _pickIndianFemaleVoice(langMode);
+      currentActiveSpeakerBtn = btnElement || null;
+      if (btnElement) {
+        btnElement.classList.add('speaking');
+        btnElement.innerHTML = '<span class="material-icons-round" style="font-size:15px;">stop_circle</span><span>Speaking...</span>';
       }
 
-      utter.onstart = () => {
-        currentActiveSpeakerBtn = btnElement;
-        if (btnElement) {
-          btnElement.innerHTML = '<span class="material-icons-round" style="font-size:16px; color:#10B981;">volume_down</span><span>Speaking</span>';
+      let idx = 0;
+      const speakNext = () => {
+        if (sessionId !== _activeSpeechSessionId) return;
+        if (idx >= chunks.length) {
+          if (currentActiveSpeakerBtn === btnElement) {
+            _resetSpeakerBtn(btnElement);
+            currentActiveSpeakerBtn = null;
+          }
+          return;
+        }
+        const utter = new SpeechSynthesisUtterance(chunks[idx++]);
+        utter.lang = picked.langTag;
+        if (picked.voice) utter.voice = picked.voice;
+        utter.rate = (langMode === 'hi' || langMode === 'hinglish') ? 0.93 : 0.95;
+        utter.pitch = 1.05;
+        utter.onend = () => speakNext();
+        utter.onerror = () => {
+          if (sessionId === _activeSpeechSessionId) {
+            stopSpeechSynthesis();
+          }
+        };
+        try {
+          window.speechSynthesis.speak(utter);
+        } catch (err) {
+          stopSpeechSynthesis();
         }
       };
 
-      utter.onend = () => {
-        if (btnElement) {
-          btnElement.innerHTML = '<span class="material-icons-round" style="font-size:16px;">volume_up</span><span>Suniye</span>';
-        }
-        currentActiveSpeakerBtn = null;
-      };
-
-      utter.onerror = () => {
-        stopSpeechSynthesis();
-      };
-
-      window.speechSynthesis.speak(utter);
+      speakNext();
     }
 
     // High-Precision Markdown Formatter (ChatGPT-Style Rich Text)
@@ -15856,26 +16060,27 @@
       const thankWords = new Set(['thanks', 'thank', 'thankyou', 'ty', 'shukriya', 'dhanyawad', 'ok', 'okay', 'cool', 'nice', 'great', 'awesome', 'badhiya', 'badiya', 'bye', 'alvida']);
       const greetPhrases = ['good morning', 'good afternoon', 'good evening', 'good night', 'kaise ho', 'kaise hain', 'kya haal', 'kya chal raha', 'aur batao', 'how are you', 'how r u', 'whats up', "what's up", 'how is it going', 'who are you', 'what is your name', 'tum kaun ho', 'kya kar sakte ho', 'नमस्ते', 'प्रणाम', 'कैसे हो', 'क्या हाल', 'शुक्रिया', 'धन्यवाद', 'तुम कौन हो'];
       const matchesGreeting = (core.length > 0 && core.every(t => greetWords.has(t))) || greetPhrases.some(p => low.includes(p));
-      const matchesThanks = core.length > 0 && core.every(t => thankWords.has(t)) && tokens.length <= 4;
+      const matchesThanks = (core.length > 0 && core.every(t => thankWords.has(t)) && tokens.length <= 4) || low.includes('शुक्रिया') || low.includes('धन्यवाद');
       if (!matchesGreeting && !matchesThanks) return null;
 
       const fname = (APP_STATE && APP_STATE.user && APP_STATE.user.name) ? String(APP_STATE.user.name).split(/\s+/)[0] : 'Friend';
       const isHi = /[\u0900-\u097F]/.test(low);
       const isHinglish = !isHi && /\b(kaise|kya|haal|chal|aajkal|namaste|pranam|shukriya|dhanyawad|badhiya|badiya|batao|kaun|bhai|yaar|dost|tum)\b/.test(low);
+      const detLang = isHi ? 'hi' : (isHinglish ? 'hinglish' : 'en');
 
       if (matchesThanks) {
-        if (isHi) return { reply: `आपका स्वागत है ${fname}! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा। 😊`, spoken_text: "आपका स्वागत है!", followup_chips: ["आज का खर्च?", "बजट स्टेटस?"] };
-        if (isHinglish) return { reply: `Always welcome ${fname}! Koi bhi kharch ya hisaab check karna ho toh kabhi bhi puch lena. 😊`, spoken_text: "Always welcome!", followup_chips: ["Aaj ka kharcha?", "Balance kitna hai?"] };
-        return { reply: `You're welcome, ${fname}! Let me know anytime you want to check your expenses or budget. 😊`, spoken_text: "You're welcome!", followup_chips: ["Today's spend?", "Remaining budget?"] };
+        if (isHi) return { lang_mode: 'hi', reply: `आपका स्वागत है ${fname}! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा। 😊`, spoken_text: `आपका स्वागत है ${fname}! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा।`, followup_chips: ["आज का खर्च?", "बजट स्टेटस?"] };
+        if (isHinglish) return { lang_mode: 'hinglish', reply: `Always welcome ${fname}! Koi bhi kharch ya hisaab check karna ho toh kabhi bhi puch lena. 😊`, spoken_text: `Koi baat nahi ${fname}! Jab bhi koi kharch ya hisaab puchna ho to bata dena.`, followup_chips: ["Aaj ka kharcha?", "Balance kitna hai?"] };
+        return { lang_mode: 'en', reply: `You're welcome, ${fname}! Let me know anytime you want to check your expenses or budget. 😊`, spoken_text: `You're welcome, ${fname}! Let me know anytime you want to check your expenses or budget.`, followup_chips: ["Today's spend?", "Remaining budget?"] };
       }
       if (low.includes('who are you') || low.includes('what is your name') || low.includes('tum kaun ho') || low.includes('kya kar sakte ho') || low.includes('तुम कौन हो')) {
-        if (isHi) return { reply: `मैं **Finly** हूँ — आपका स्मार्ट फाइनेंस साथी! आप मुझसे आज/कल का खर्च, UPI vs Cash हिसाब, बजट और बचत के बारे में कुछ भी पूछ सकते हैं।`, spoken_text: "मैं Finly हूँ!", followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?"] };
-        if (isHinglish) return { reply: `Main **Finly** hu — aapka smart expense companion! Aap mujhse aaj/kal ka kharch, UPI vs Cash spend, budget status puch sakte ho, ya direct naya expense add karwa sakte ho.`, spoken_text: "Main Finly hu!", followup_chips: ["Aaj ka kharcha?", "50 coffee add kar do"] };
-        return { reply: `I'm **Finly**, your personal finance assistant! Ask me about today's spending, category breakdowns, UPI vs Cash split, or budget limits.`, spoken_text: "I'm Finly!", followup_chips: ["Today's spend?", "Remaining budget?"] };
+        if (isHi) return { lang_mode: 'hi', reply: `मैं **Finly** हूँ — आपका स्मार्ट फाइनेंस साथी! आप मुझसे आज/कल का खर्च, UPI vs Cash हिसाब, बजट और बचत के बारे में कुछ भी पूछ सकते हैं।`, spoken_text: "मैं Finly हूँ, आपकी स्मार्ट फाइनेंस साथी! आप मुझसे खर्च, बजट और बचत के बारे में कुछ भी पूछ सकते हैं।", followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?"] };
+        if (isHinglish) return { lang_mode: 'hinglish', reply: `Main **Finly** hu — aapka smart expense companion! Aap mujhse aaj/kal ka kharch, UPI vs Cash spend, budget status puch sakte ho, ya direct naya expense add karwa sakte ho.`, spoken_text: "Main Finly hu, aapki smart finance companion! Aap mujhse apne kharch aur budget ke baare me kuch bhi puch sakte ho.", followup_chips: ["Aaj ka kharcha?", "50 coffee add kar do"] };
+        return { lang_mode: 'en', reply: `I'm **Finly**, your personal finance assistant! Ask me about today's spending, category breakdowns, UPI vs Cash split, or budget limits.`, spoken_text: "I'm Finly, your personal finance assistant! Ask me about today's spending, category breakdowns, or budget limits.", followup_chips: ["Today's spend?", "Remaining budget?"] };
       }
-      if (isHi) return { reply: `नमस्ते ${fname}! मैं बिल्कुल बढ़िया हूँ 😊\n\nबताइए आज क्या देखना है — आज का खर्च, बजट स्टेटस, या कोई नया खर्च जोड़ना है?`, spoken_text: `नमस्ते ${fname}! बताइए क्या देखना है?`, followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?", "UPI से कितना खर्च?"] };
-      if (isHinglish) return { reply: `Hello ${fname}! Sab badhiya 😊\n\nBatao aaj kya check karna hai — aaj ka kharcha, monthly budget, ya koi naya expense add karna hai?`, spoken_text: `Hello ${fname}! Sab badhiya, batao kya puchna hai?`, followup_chips: ["Aaj kitna kharcha hua?", "Bacha hua budget?", "UPI se kitna gaya?"] };
-      return { reply: `Hey ${fname}! Doing great 😊 What would you like to check today — your spending, category breakdown, or budget?`, spoken_text: `Hey ${fname}! What would you like to check today?`, followup_chips: ["Today's spend?", "Remaining budget?", "Top expense?"] };
+      if (isHi) return { lang_mode: 'hi', reply: `नमस्ते ${fname}! मैं बिल्कुल बढ़िया हूँ 😊\n\nबताइए आज क्या देखना है — आज का खर्च, बजट स्टेटस, या कोई नया खर्च जोड़ना है?`, spoken_text: `नमस्ते ${fname}! मैं बिल्कुल बढ़िया हूँ। बताइए आज आपको क्या जानना है?`, followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?", "UPI से कितना खर्च?"] };
+      if (isHinglish) return { lang_mode: 'hinglish', reply: `Hello ${fname}! Sab badhiya 😊\n\nBatao aaj kya check karna hai — aaj ka kharcha, monthly budget, ya koi naya expense add karna hai?`, spoken_text: `Hello ${fname}! Sab badhiya hai, batao aaj aapko kya check karna hai?`, followup_chips: ["Aaj kitna kharcha hua?", "Bacha hua budget?", "UPI se kitna gaya?"] };
+      return { lang_mode: detLang, reply: `Hey ${fname}! Doing great 😊 What would you like to check today — your spending, category breakdown, or budget?`, spoken_text: `Hey ${fname}! Doing great. What would you like to check today?`, followup_chips: ["Today's spend?", "Remaining budget?", "Top expense?"] };
     }
 
     let _aiRequestInFlight = false;

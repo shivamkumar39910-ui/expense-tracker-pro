@@ -1239,6 +1239,66 @@ def _parse_plain_llm_response(raw_text: str, context: Dict[str, Any], lang_mode:
     }
 
 
+_SPOKEN_MONTHS = (
+    "", "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+
+
+def _format_spoken_speech(raw_text: str, lang_mode: str = "en") -> str:
+    """Converts markdown/emoji ledger output into natural spoken sentences per language."""
+    s = str(raw_text or "").strip()
+    if not s:
+        return ""
+
+    def _money_sub(m):
+        sym_ch = m.group(1)
+        whole = m.group(2).replace(",", "")
+        frac = m.group(3) or ""
+        if sym_ch == "₹":
+            unit = "रुपये" if lang_mode == "hi" else ("rupaye" if lang_mode == "hinglish" else "rupees")
+            sub_u = "पैसे" if lang_mode == "hi" else "paise"
+        elif sym_ch == "$":
+            unit = "डॉलर" if lang_mode == "hi" else ("dollar" if lang_mode == "hinglish" else "dollars")
+            sub_u = "सेंट" if lang_mode == "hi" else "cents"
+        else:
+            unit = ""
+            sub_u = ""
+        if frac and frac != "00":
+            frac_num = str(int(frac))
+            return f"{whole} {unit} {frac_num} {sub_u}".strip()
+        return f"{whole} {unit}".strip()
+
+    s = re.sub(r"([₹$€£])\s*([\d,]+)(?:\.(\d{1,2}))?", _money_sub, s)
+
+    def _date_sub(m):
+        try:
+            mo = int(m.group(2))
+            dy = int(m.group(3))
+            if 1 <= mo <= 12:
+                return f"{dy} {_SPOKEN_MONTHS[mo]}"
+        except Exception:
+            pass
+        return m.group(0)
+
+    s = re.sub(r"\b(20\d{2})-(\d{2})-(\d{2})\b", _date_sub, s)
+    s = re.sub(r"[*_#`\[\]~>|]", "", s)
+    s = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27BF]+", "", s)
+    s = s.replace("—", ", ").replace("•", ", ").replace("\n", ". ")
+    if lang_mode == "hi":
+        s = s.replace("/दिन", " प्रति दिन").replace("/day", " प्रति दिन").replace("&", " और ")
+    elif lang_mode == "hinglish":
+        s = s.replace("/day", " roz").replace("/दिन", " roz").replace("&", " aur ")
+    else:
+        s = s.replace("/day", " per day").replace("/दिन", " per day").replace("&", " and ")
+    s = s.replace("%", " percent")
+    s = re.sub(r"\s*,\s*,+", ", ", s)
+    s = re.sub(r"\s*\.\s*\.+", ". ", s)
+    s = re.sub(r"\s+([,.!?।])", r"\1", s)
+    s = re.sub(r"\s+", " ", s).strip(" ,")
+    return s[:340]
+
+
 def _format_llm_output(
     parsed: Dict[str, Any],
     context: Dict[str, Any],
@@ -1247,10 +1307,8 @@ def _format_llm_output(
     user_prompt: str = "",
 ) -> Dict[str, Any]:
     reply = str(parsed.get("reply") or "").strip()
-    spoken = str(parsed.get("spoken_text") or "").strip()
-    if not spoken:
-        spoken = re.sub(r"[*_#`•>\[\]]", "", reply)
-        spoken = re.sub(r"\s+", " ", spoken).strip()[:280]
+    raw_spoken = str(parsed.get("spoken_text") or "").strip()
+    spoken = _format_spoken_speech(raw_spoken or reply, lang_mode)
 
     chips = parsed.get("followup_chips")
     if not isinstance(chips, list) or len(chips) == 0:
@@ -1260,7 +1318,8 @@ def _format_llm_output(
 
     return {
         "reply": reply,
-        "spoken_text": spoken[:320],
+        "spoken_text": spoken[:340],
+        "lang_mode": lang_mode,
         "decision_badge": parsed.get("decision_badge"),
         "action_button": parsed.get("action_button"),
         "followup_chips": chips,
@@ -1675,7 +1734,8 @@ def smart_conversational_engine(
     def _reply(text: str, spoken: str, chips: List[str], badge=None, action=None) -> Dict[str, Any]:
         return {
             "reply": text,
-            "spoken_text": spoken[:320],
+            "spoken_text": _format_spoken_speech(spoken or text, lang_mode),
+            "lang_mode": lang_mode,
             "decision_badge": badge,
             "action_button": action,
             "followup_chips": chips[:3],
@@ -1890,8 +1950,15 @@ def smart_conversational_engine(
             sub = f" • {t['subcategory_name']}" if t.get("subcategory_name") else ""
             note = f" ({t['note']})" if t.get("note") else ""
             lines.append(f"• **{t['date']}**: {t['category_name']}{sub} — **{_format_currency(t['amount'], sym)}** ({t['account_name']}){note}")
-        hdr = "हालिया ट्रांजैक्शन:" if lang_mode == "hi" else ("Recent transactions:" if lang_mode == "hinglish" else "Recent transactions:")
-        return _reply(f"**{hdr}**\n" + "\n".join(lines), f"Latest: {shown[0]['category_name']} {int(shown[0]['amount'])}.", ["Today's spend?", "All Time History"])
+        hdr = "हालिया ट्रांजैक्शन:" if lang_mode == "hi" else ("Aapke recent transactions:" if lang_mode == "hinglish" else "Recent transactions:")
+        first_tx = shown[0]
+        if lang_mode == "hi":
+            sp_latest = f"सबसे हालिया खर्च {first_tx['category_name']} में {int(first_tx['amount'])} रुपये का है।"
+        elif lang_mode == "hinglish":
+            sp_latest = f"Sabse recent transaction {first_tx['category_name']} me {int(first_tx['amount'])} rupaye ka hai."
+        else:
+            sp_latest = f"Your latest transaction is {int(first_tx['amount'])} rupees under {first_tx['category_name']}."
+        return _reply(f"**{hdr}**\n" + "\n".join(lines), sp_latest, ["Today's spend?", "All Time History"])
 
     # 7. DYNAMIC TARGETED LEDGER QUERY (Any Combination of Time Window + Category + Subcategory + Payment Channel!)
     has_targeted_scope = bool(time_label or entities["category"] or entities["subcategory"] or entities["payment_channel"])
@@ -2035,6 +2102,10 @@ def smart_conversational_engine(
             msg = "अभी कोई सक्रिय सेविंग्स गोल नहीं है।" if lang_mode == "hi" else ("Abhi koi active savings goal set nahi hai." if lang_mode == "hinglish" else "No active savings goals set right now.")
             return _reply(msg, msg, ["Account balances?", "Monthly budget?"])
         g_lines = [f"• **{g['title']}**: **{_format_currency(float(g['current_amount']), sym)}** / {_format_currency(float(g['target_amount']), sym)} ({g['progress_pct']}%)" for g in goals]
+        if lang_mode == "hi":
+            return _reply("**आपके सेविंग्स गोल:**\n" + "\n".join(g_lines), f"आपके {len(goals)} सक्रिय सेविंग्स गोल चल रहे हैं।", ["खातों का बैलेंस?", "बजट स्टेटस?"])
+        if lang_mode == "hinglish":
+            return _reply("**Aapke Savings Goals:**\n" + "\n".join(g_lines), f"Aapke {len(goals)} active savings goals chal rahe hain.", ["Balance kitna hai?", "Budget status?"])
         return _reply("**Savings Goals:**\n" + "\n".join(g_lines), f"You have {len(goals)} active savings goals.", ["Account balances?", "Budget status?"])
 
     if any(k in eff_tokens for k in ("upcoming", "recurring", "dues", "pending", "bill", "bills", "बिल")):
@@ -2043,6 +2114,10 @@ def smart_conversational_engine(
             msg = "🎉 कोई आगामी रिकरिंग बिल पेंडिंग नहीं है!" if lang_mode == "hi" else ("🎉 Koi bhi upcoming recurring bill pending nahi hai!" if lang_mode == "hinglish" else "🎉 No upcoming recurring bills due right now.")
             return _reply(msg, msg, ["Today's spend?", "Budget status?"])
         b_lines = [f"• **{b['title']}**: **{_format_currency(float(b['amount']), sym)}** (Due: {b['next_due_date']})" for b in bills]
+        if lang_mode == "hi":
+            return _reply("**आने वाले बिल:**\n" + "\n".join(b_lines), f"आपके {len(bills)} बिल आने वाले हैं।", ["खातों का बैलेंस?", "बचा हुआ बजट?"])
+        if lang_mode == "hinglish":
+            return _reply("**Aane Wale Bills:**\n" + "\n".join(b_lines), f"Aapke {len(bills)} upcoming bills pending hain.", ["Balance kitna hai?", "Bacha hua budget?"])
         return _reply("**Upcoming Bills:**\n" + "\n".join(b_lines), f"You have {len(bills)} upcoming bills.", ["Account balances?", "Remaining budget?"])
 
     # 12. BUDGET & SAFE DAILY PACE

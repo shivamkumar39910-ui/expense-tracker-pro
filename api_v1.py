@@ -4,13 +4,14 @@ import time
 import re
 import csv
 import io
+import json
 import hmac
 import secrets
 import jwt
 import calendar
 from datetime import datetime, timedelta, date
 from functools import wraps
-from flask import Blueprint, request, jsonify, g, Response, current_app
+from flask import Blueprint, request, jsonify, g, Response, current_app, stream_with_context
 from werkzeug.security import generate_password_hash, check_password_hash
 import database
 import forecasting_engine
@@ -2421,8 +2422,42 @@ def ai_mentor_chat():
         user_prompt=prompt_msg,
         history=history,
         client_date=client_date,
+        user_info=request.user,
     )
     return jsonify({"success": True, "data": advice}), 200
+
+
+@api_v1.route('/ai-mentor/chat/stream', methods=['POST'])
+@token_required
+def ai_mentor_chat_stream():
+    user_id = request.user["id"]
+    if check_security_rate_limit(f"ai_chat:{user_id}", max_attempts=35, window_seconds=600):
+        return jsonify({"success": False, "error": "Too many AI requests in a short window. Please wait a few minutes."}), 429
+    record_security_failed_attempt(f"ai_chat:{user_id}")
+    data = request.get_json() or {}
+    prompt_msg = data.get("message") or data.get("prompt")
+    history = data.get("history") if isinstance(data.get("history"), list) else []
+    client_date = data.get("client_date")
+    user_info = dict(request.user)
+
+    def _generate():
+        for evt in ai_mentor_service.stream_ai_mentor_advice(
+            user_id,
+            user_prompt=prompt_msg,
+            history=history,
+            client_date=client_date,
+            user_info=user_info,
+        ):
+            yield f"data: {json.dumps(evt, ensure_ascii=False)}\n\n"
+
+    return Response(
+        stream_with_context(_generate()),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 @api_v1.route('/ai-mentor/diagnostics', methods=['GET'])
 @token_required

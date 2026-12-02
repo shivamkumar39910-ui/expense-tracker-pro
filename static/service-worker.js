@@ -1,5 +1,5 @@
-// Service Worker for Expense Tracker Pro 2.0 (0ms Instant App Shell PWA v7.2)
-const CACHE_NAME = 'expense-pro-v7.2-cache';
+// Service Worker for Expense Tracker Pro 2.0 (0ms Instant App Shell PWA v7.3)
+const CACHE_NAME = 'expense-pro-v7.3-cache';
 const STATIC_ASSETS = [
   '/mobile',
   '/static/manifest.json',

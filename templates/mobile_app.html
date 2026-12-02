@@ -25,7 +25,7 @@
   <meta property="og:image" content="https://expense-tracker-pro-ecl2.onrender.com/static/icons/icon-512.png">
   <meta property="og:url" content="https://expense-tracker-pro-ecl2.onrender.com/">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="app-shell-version" content="v7.2">
+  <meta name="app-shell-version" content="v7.3">
 
   <!-- Instant Synchronous PWA Standalone Detection (Zero-Flicker) -->
   <script>
@@ -6139,15 +6139,15 @@
             window.location.reload();
           }
         };
-        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_2'));
+        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_3'));
         navigator.serviceWorker.addEventListener('message', (evt) => {
-          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.2-cache') {
-            triggerSwUpgradeReload('v7_2');
+          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.3-cache') {
+            triggerSwUpgradeReload('v7_3');
           } else if (evt.data && evt.data.type === 'SW_HTML_UPDATED' && evt.data.version) {
             triggerSwUpgradeReload(evt.data.version);
           }
         });
-        navigator.serviceWorker.register('/static/service-worker.js?v=7.2').then(reg => {
+        navigator.serviceWorker.register('/static/service-worker.js?v=7.3').then(reg => {
           reg.update();
         }).catch(() => {});
       }
@@ -15841,6 +15841,43 @@
       }
     }
 
+    function _tryClientInstantChat(text) {
+      const low = String(text || '').trim().toLowerCase();
+      if (!low) return null;
+      const financeRe = /\b(spend|spent|expense|expenses|kharch|kharcha|kharche|budget|limit|save|saving|savings|income|salary|balance|bank|upi|cash|card|cards|afford|buy|kharid|transaction|transactions|history|bill|bills|goal|goals|emi|loan|food|petrol|aaj|kal|parso|today|yesterday|week|month|hafta|hafte|mahina|mahine|rupay|rupaye|kitna|kitni|kitne|add|record|log|daal|likh|sip|mutual|cibil)\b/;
+      if (financeRe.test(low) || /[\u0900-\u097F]/.test(low) && /(खर्च|बजट|बचत|आज|कल|बिल|लक्ष्य|ट्रांजैक्शन)/.test(low)) {
+        return null;
+      }
+      const tokens = low.replace(/[^\w\s]/g, '').split(/\s+/).filter(Boolean);
+      if (tokens.length > 7) return null;
+      const vocatives = new Set(['finly', 'ai', 'bot', 'assistant', 'friend', 'bro', 'bhai', 'yaar', 'dost', 'sir', 'madam', 'ji', 'please', 'pls', 'dear']);
+      const core = tokens.filter(t => !vocatives.has(t));
+      const greetWords = new Set(['hi', 'hello', 'hey', 'hii', 'hlo', 'helo', 'namaste', 'namaskar', 'pranam', 'sup', 'yo', 'hola', 'hiii', 'greetings', 'aajkal']);
+      const thankWords = new Set(['thanks', 'thank', 'thankyou', 'ty', 'shukriya', 'dhanyawad', 'ok', 'okay', 'cool', 'nice', 'great', 'awesome', 'badhiya', 'badiya', 'bye', 'alvida']);
+      const greetPhrases = ['good morning', 'good afternoon', 'good evening', 'good night', 'kaise ho', 'kaise hain', 'kya haal', 'kya chal raha', 'aur batao', 'how are you', 'how r u', 'whats up', "what's up", 'how is it going', 'who are you', 'what is your name', 'tum kaun ho', 'kya kar sakte ho', 'नमस्ते', 'प्रणाम', 'कैसे हो', 'क्या हाल', 'शुक्रिया', 'धन्यवाद', 'तुम कौन हो'];
+      const matchesGreeting = (core.length > 0 && core.every(t => greetWords.has(t))) || greetPhrases.some(p => low.includes(p));
+      const matchesThanks = core.length > 0 && core.every(t => thankWords.has(t)) && tokens.length <= 4;
+      if (!matchesGreeting && !matchesThanks) return null;
+
+      const fname = (APP_STATE && APP_STATE.user && APP_STATE.user.name) ? String(APP_STATE.user.name).split(/\s+/)[0] : 'Friend';
+      const isHi = /[\u0900-\u097F]/.test(low);
+      const isHinglish = !isHi && /\b(kaise|kya|haal|chal|aajkal|namaste|pranam|shukriya|dhanyawad|badhiya|badiya|batao|kaun|bhai|yaar|dost|tum)\b/.test(low);
+
+      if (matchesThanks) {
+        if (isHi) return { reply: `आपका स्वागत है ${fname}! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा। 😊`, spoken_text: "आपका स्वागत है!", followup_chips: ["आज का खर्च?", "बजट स्टेटस?"] };
+        if (isHinglish) return { reply: `Always welcome ${fname}! Koi bhi kharch ya hisaab check karna ho toh kabhi bhi puch lena. 😊`, spoken_text: "Always welcome!", followup_chips: ["Aaj ka kharcha?", "Balance kitna hai?"] };
+        return { reply: `You're welcome, ${fname}! Let me know anytime you want to check your expenses or budget. 😊`, spoken_text: "You're welcome!", followup_chips: ["Today's spend?", "Remaining budget?"] };
+      }
+      if (low.includes('who are you') || low.includes('what is your name') || low.includes('tum kaun ho') || low.includes('kya kar sakte ho') || low.includes('तुम कौन हो')) {
+        if (isHi) return { reply: `मैं **Finly** हूँ — आपका स्मार्ट फाइनेंस साथी! आप मुझसे आज/कल का खर्च, UPI vs Cash हिसाब, बजट और बचत के बारे में कुछ भी पूछ सकते हैं।`, spoken_text: "मैं Finly हूँ!", followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?"] };
+        if (isHinglish) return { reply: `Main **Finly** hu — aapka smart expense companion! Aap mujhse aaj/kal ka kharch, UPI vs Cash spend, budget status puch sakte ho, ya direct naya expense add karwa sakte ho.`, spoken_text: "Main Finly hu!", followup_chips: ["Aaj ka kharcha?", "50 coffee add kar do"] };
+        return { reply: `I'm **Finly**, your personal finance assistant! Ask me about today's spending, category breakdowns, UPI vs Cash split, or budget limits.`, spoken_text: "I'm Finly!", followup_chips: ["Today's spend?", "Remaining budget?"] };
+      }
+      if (isHi) return { reply: `नमस्ते ${fname}! मैं बिल्कुल बढ़िया हूँ 😊\n\nबताइए आज क्या देखना है — आज का खर्च, बजट स्टेटस, या कोई नया खर्च जोड़ना है?`, spoken_text: `नमस्ते ${fname}! बताइए क्या देखना है?`, followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?", "UPI से कितना खर्च?"] };
+      if (isHinglish) return { reply: `Hello ${fname}! Sab badhiya 😊\n\nBatao aaj kya check karna hai — aaj ka kharcha, monthly budget, ya koi naya expense add karna hai?`, spoken_text: `Hello ${fname}! Sab badhiya, batao kya puchna hai?`, followup_chips: ["Aaj kitna kharcha hua?", "Bacha hua budget?", "UPI se kitna gaya?"] };
+      return { reply: `Hey ${fname}! Doing great 😊 What would you like to check today — your spending, category breakdown, or budget?`, spoken_text: `Hey ${fname}! What would you like to check today?`, followup_chips: ["Today's spend?", "Remaining budget?", "Top expense?"] };
+    }
+
     let _aiRequestInFlight = false;
     async function sendAiChatMessage(customText = null) {
       if (_aiRequestInFlight) return;
@@ -15865,6 +15902,16 @@
       aiConversationHistory.push({ role: 'user', content: text });
       saveAiChatHistoryToStorage();
 
+      // 0ms Instant Local Path for greetings/thanks/identity (no network roundtrip!)
+      const instantSocial = _tryClientInstantChat(text);
+      if (instantSocial) {
+        aiConversationHistory.push({ role: 'assistant', content: instantSocial.reply, meta: instantSocial });
+        saveAiChatHistoryToStorage();
+        stream.appendChild(renderAiBotMessage(instantSocial, true));
+        stream.scrollTop = stream.scrollHeight;
+        return;
+      }
+
       if (!navigator.onLine) {
         const offlineData = {
           reply: "Aap abhi offline lag rahe ho — internet connect hote hi main live data ke saath reply karunga!",
@@ -15878,7 +15925,7 @@
         return;
       }
 
-      // 2. Append ChatGPT-style Animated Typing Indicator (clean dots only)
+      // 2. Append ChatGPT-style Animated Typing Indicator
       _aiRequestInFlight = true;
       if (sendBtn) { sendBtn.disabled = true; sendBtn.style.opacity = '0.55'; }
 
@@ -15889,28 +15936,101 @@
       stream.appendChild(thinkingBubble);
       stream.scrollTop = stream.scrollHeight;
 
-      try {
-        const res = await apiRequest('/ai-mentor/chat', 'POST', {
-          message: text,
-          history: historySnapshot,
-          client_date: getLocalDateString()
-        });
-        if (thinkingBubble) thinkingBubble.remove();
+      let liveStreamContainer = null;
+      let liveContentDiv = null;
+      let streamedText = '';
+      let finalData = null;
 
-        const data = res && res.success && res.data ? res.data : {
+      try {
+        // Prefer real-time SSE streaming so tokens appear word-by-word like ChatGPT
+        let streamedOk = false;
+        if (typeof ReadableStream !== 'undefined') {
+          try {
+            const resp = await authorizedFetch(`${API_BASE}/ai-mentor/chat/stream`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                message: text,
+                history: historySnapshot,
+                client_date: getLocalDateString()
+              })
+            });
+
+            if (resp && resp.ok && resp.body && typeof resp.body.getReader === 'function') {
+              const reader = resp.body.getReader();
+              const decoder = new TextDecoder('utf-8');
+              let sseBuffer = '';
+
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                sseBuffer += decoder.decode(value, { stream: true });
+                const lines = sseBuffer.split('\n');
+                sseBuffer = lines.pop() || '';
+
+                for (const rawLine of lines) {
+                  const ln = rawLine.trim();
+                  if (!ln.startsWith('data:')) continue;
+                  const payloadStr = ln.slice(5).trim();
+                  if (!payloadStr) continue;
+                  let evt = null;
+                  try { evt = JSON.parse(payloadStr); } catch { continue; }
+
+                  if (evt && evt.type === 'chunk' && evt.delta) {
+                    if (thinkingBubble && thinkingBubble.parentNode) thinkingBubble.remove();
+                    if (!liveStreamContainer) {
+                      liveStreamContainer = document.createElement('div');
+                      liveStreamContainer.style.cssText = 'display:flex; flex-direction:column; gap:6px; align-self:flex-start; max-width:92%; width:100%;';
+                      const bEl = document.createElement('div');
+                      bEl.className = 'ai-chat-bubble-bot';
+                      liveContentDiv = document.createElement('div');
+                      bEl.appendChild(liveContentDiv);
+                      liveStreamContainer.appendChild(bEl);
+                      stream.appendChild(liveStreamContainer);
+                    }
+                    streamedText += evt.delta;
+                    liveContentDiv.innerHTML = formatAiMarkdown(streamedText);
+                    stream.scrollTop = stream.scrollHeight;
+                  } else if (evt && evt.type === 'done' && evt.data) {
+                    finalData = evt.data;
+                    streamedOk = true;
+                  }
+                }
+              }
+            }
+          } catch (streamErr) {
+            console.warn('AI stream fallback notice:', streamErr);
+          }
+        }
+
+        if (!streamedOk || !finalData) {
+          const res = await apiRequest('/ai-mentor/chat', 'POST', {
+            message: text,
+            history: historySnapshot,
+            client_date: getLocalDateString()
+          });
+          if (res && res.success && res.data) {
+            finalData = res.data;
+          }
+        }
+
+        if (thinkingBubble && thinkingBubble.parentNode) thinkingBubble.remove();
+        if (liveStreamContainer && liveStreamContainer.parentNode) liveStreamContainer.remove();
+
+        const data = finalData || {
           reply: "Abhi server se jawab nahi aa paya. Kripya dubara try karein!",
           spoken_text: "Kripya dubara try karein.",
           followup_chips: ["Aaj ka kharcha?", "Budget status?"]
         };
 
-        // 3. Persist assistant response & render sleek bubble
         aiConversationHistory.push({ role: 'assistant', content: data.reply || '', meta: data });
         saveAiChatHistoryToStorage();
 
         stream.appendChild(renderAiBotMessage(data, true));
         stream.scrollTop = stream.scrollHeight;
       } catch (err) {
-        if (thinkingBubble) thinkingBubble.remove();
+        if (thinkingBubble && thinkingBubble.parentNode) thinkingBubble.remove();
+        if (liveStreamContainer && liveStreamContainer.parentNode) liveStreamContainer.remove();
         console.error('AI chat error:', err);
         const errData = {
           reply: "Network error aa gaya. Please dubara koshish karein!",

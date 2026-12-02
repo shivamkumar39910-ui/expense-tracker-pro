@@ -16,6 +16,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import database
 import forecasting_engine
 import ai_mentor_service
+import voice_tts_service
 import forecast_metrics
 import sms_parser_service
 import subscription_service
@@ -2464,6 +2465,39 @@ def ai_mentor_chat_stream():
 def ai_mentor_diagnostics():
     """Returns sanitized LLM provider configuration status and last error (no secrets)."""
     return jsonify({"success": True, "diagnostics": ai_mentor_service.get_ai_diagnostics()}), 200
+
+
+@api_v1.route('/ai-mentor/tts', methods=['POST'])
+@token_required
+def ai_mentor_tts():
+    """Synthesizes warm natural Indian female neural voice audio (MP3) for Finly replies."""
+    user_id = request.user["id"]
+    if check_security_rate_limit(f"ai_tts:{user_id}", max_attempts=80, window_seconds=300):
+        return jsonify({"success": False, "error": "Too many voice requests. Please wait a moment."}), 429
+    record_security_failed_attempt(f"ai_tts:{user_id}")
+
+    data = request.get_json(silent=True) or {}
+    raw_text = str(data.get("text") or "").strip()
+    if not raw_text:
+        return jsonify({"success": False, "error": "Voice text cannot be empty."}), 400
+
+    req_lang = str(data.get("lang_mode") or "").strip().lower()
+    lang_mode = req_lang if req_lang in ("hi", "hinglish", "en") else None
+    audio_bytes, engine_tag, voice_name = voice_tts_service.synthesize_speech_audio(
+        raw_text,
+        lang_mode=lang_mode,
+    )
+    if not audio_bytes:
+        return jsonify({"success": False, "fallback": "browser", "error": "Cloud voice unavailable"}), 503
+
+    return Response(
+        audio_bytes,
+        mimetype="audio/mpeg",
+        headers={
+            "X-TTS-Engine": engine_tag,
+            "X-TTS-Voice": voice_name,
+        },
+    )
 
 @api_v1.route('/affordability/check', methods=['POST'])
 @token_required

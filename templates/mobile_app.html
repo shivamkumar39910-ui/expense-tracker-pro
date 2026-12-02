@@ -25,7 +25,7 @@
   <meta property="og:image" content="https://expense-tracker-pro-ecl2.onrender.com/static/icons/icon-512.png">
   <meta property="og:url" content="https://expense-tracker-pro-ecl2.onrender.com/">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="app-shell-version" content="v7.4">
+  <meta name="app-shell-version" content="v7.5">
 
   <!-- Instant Synchronous PWA Standalone Detection (Zero-Flicker) -->
   <script>
@@ -2404,6 +2404,12 @@
       color: var(--color-purple-text);
       transition: all 0.15s ease;
     }
+    .ai-speak-btn.loading {
+      background: rgba(99, 102, 241, 0.16) !important;
+      border-color: rgba(99, 102, 241, 0.42) !important;
+      color: var(--color-sapphire) !important;
+      opacity: 0.92;
+    }
     .ai-speak-btn.speaking {
       background: rgba(16, 185, 129, 0.16) !important;
       border-color: rgba(16, 185, 129, 0.45) !important;
@@ -2413,6 +2419,11 @@
       background: #F5F3FF !important;
       border: 1px solid #C4B5FD !important;
       color: #5B21B6 !important;
+    }
+    body.theme-light .ai-speak-btn.loading {
+      background: #EEF2FF !important;
+      border-color: #818CF8 !important;
+      color: #3730A3 !important;
     }
     body.theme-light .ai-speak-btn.speaking {
       background: #ECFDF5 !important;
@@ -6168,15 +6179,15 @@
             window.location.reload();
           }
         };
-        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_4'));
+        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_5'));
         navigator.serviceWorker.addEventListener('message', (evt) => {
-          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.4-cache') {
-            triggerSwUpgradeReload('v7_4');
+          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.5-cache') {
+            triggerSwUpgradeReload('v7_5');
           } else if (evt.data && evt.data.type === 'SW_HTML_UPDATED' && evt.data.version) {
             triggerSwUpgradeReload(evt.data.version);
           }
         });
-        navigator.serviceWorker.register('/static/service-worker.js?v=7.4').then(reg => {
+        navigator.serviceWorker.register('/static/service-worker.js?v=7.5').then(reg => {
           reg.update();
         }).catch(() => {});
       }
@@ -15751,9 +15762,13 @@
       }
     }
 
-    // Voice Output: Indian Girl Voice Engine (Hindi, Hinglish & English accurate)
+    // Voice Output: Real Human Neural Indian Girl Voice + Offline Browser Fallback
     let _cachedTtsVoices = [];
     let _activeSpeechSessionId = 0;
+    let _activeTtsAbort = null;
+    const _ttsBlobCache = new Map();
+    const _finlyAudioPlayer = (typeof Audio !== 'undefined') ? new Audio() : null;
+    const _SILENT_WAV_DATA = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
     function _refreshTtsVoices() {
       if (!('speechSynthesis' in window)) return [];
@@ -15779,7 +15794,7 @@
       }
       const txt = String(rawText || '');
       if (/[\u0900-\u097F]/.test(txt)) return 'hi';
-      if (/\b(kharch|kharcha|kharche|rupaye|rupay|bacha|bache|mahine|mahina|hafta|aaj|kal|paisa|paise|huye|hua|hain|hai|namaste|batao|bata|kitna|kitne|aapka|aapke|mera|meri|apne|karo|karein|chahiye|sakte|sakta|sabse|zyada)\b/i.test(txt)) {
+      if (/\b(kharch|kharcha|kharche|rupaye|rupay|bacha|bache|mahine|mahina|hafta|aaj|kal|paisa|paise|huye|hua|hain|hai|namaste|batao|bata|kitna|kitne|aapka|aapke|mera|meri|apne|karo|karein|chahiye|sakte|sakta|sabse|zyada|hisaab)\b/i.test(txt)) {
         return 'hinglish';
       }
       return 'en';
@@ -15800,7 +15815,6 @@
       const anyEnFemaleRe = /(neerja|veena|samantha|karen|aria|jenny|zira|google uk english female|female)/i;
 
       if (langMode === 'hi' || langMode === 'hinglish') {
-        // Native Indian Hindi voices (e.g. Microsoft Swara, Google हिन्दी) are bilingual for Devanagari & Hinglish
         const bestHiFem = pool.find(v => isHiLang(v) && hiFemaleRe.test(String(v.name || '')));
         if (bestHiFem) return { voice: bestHiFem, langTag: bestHiFem.lang || 'hi-IN' };
 
@@ -15813,7 +15827,6 @@
         return { voice: null, langTag: 'hi-IN' };
       }
 
-      // Pure English mode -> Indian English Female (Neerja, Veena, Heera, Google English India)
       const bestEnInFem = pool.find(v => isEnInLang(v) && enInFemaleRe.test(String(v.name || '')));
       if (bestEnInFem) return { voice: bestEnInFem, langTag: bestEnInFem.lang || 'en-IN' };
 
@@ -15826,13 +15839,39 @@
       return { voice: null, langTag: 'en-IN' };
     }
 
+    function _formatIndianLakhClient(wholeNum, langMode) {
+      if (isNaN(wholeNum) || wholeNum < 100000) return String(wholeNum);
+      const crore = Math.floor(wholeNum / 10000000);
+      let rem = wholeNum % 10000000;
+      const lakh = Math.floor(rem / 100000);
+      rem = rem % 100000;
+      const thousand = Math.floor(rem / 1000);
+      const rest = rem % 1000;
+      const parts = [];
+      if (langMode === 'hi') {
+        if (crore) parts.push(`${crore} करोड़`);
+        if (lakh) parts.push(`${lakh} लाख`);
+        if (thousand) parts.push(`${thousand} हज़ार`);
+        if (rest) parts.push(String(rest));
+      } else {
+        if (crore) parts.push(`${crore} crore`);
+        if (lakh) parts.push(`${lakh} lakh`);
+        if (thousand) parts.push(`${thousand} ${langMode === 'hinglish' ? 'hazaar' : 'thousand'}`);
+        if (rest) parts.push(String(rest));
+      }
+      return parts.join(' ') || String(wholeNum);
+    }
+
     function _prepareClientSpeechText(rawText, langMode) {
       let s = String(rawText || '').trim();
       if (!s) return '';
 
-      const months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+      const months = langMode === 'hi'
+        ? ['', 'जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर']
+        : ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
       s = s.replace(/([₹$€£])\s*([\d,]+)(?:\.(\d{1,2}))?/g, (_, symCh, wholeStr, fracStr) => {
-        const whole = String(wholeStr || '').replace(/,/g, '');
+        const rawWhole = parseInt(String(wholeStr || '').replace(/,/g, ''), 10);
+        const whole = _formatIndianLakhClient(rawWhole, langMode);
         let unit = '';
         let subUnit = '';
         if (symCh === '₹') {
@@ -15854,19 +15893,42 @@
         return (mo >= 1 && mo <= 12) ? `${dy} ${months[mo]}` : m;
       });
 
-      s = s.replace(/[*_#`\[\]~>|]/g, '');
+      s = s.replace(/[*_#`\[\]~>]/g, '');
       s = s.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu, '');
+      s = s.replace(/\s*\|\s*/g, ', ').replace(/\s*(?:->|→|=>)\s*/g, ', ');
       s = s.replace(/—/g, ', ').replace(/•/g, ', ').replace(/\n+/g, '. ');
+      s = s.replace(/\b50\s*\/\s*30\s*\/\s*20\b/g, '50 30 20');
       if (langMode === 'hi') {
-        s = s.replace(/\/दिन/g, ' प्रति दिन').replace(/\/day/gi, ' प्रति दिन').replace(/&/g, ' और ');
+        s = s.replace(/\/दिन/g, ' प्रति दिन').replace(/\/day/gi, ' प्रति दिन').replace(/&/g, ' और ').replace(/\s*\/\s*/g, ' या ');
       } else if (langMode === 'hinglish') {
-        s = s.replace(/\/day/gi, ' roz').replace(/\/दिन/g, ' roz').replace(/&/g, ' aur ');
+        s = s.replace(/\/day/gi, ' roz').replace(/\/दिन/g, ' roz').replace(/&/g, ' aur ').replace(/\s*\/\s*/g, ' ya ');
       } else {
-        s = s.replace(/\/day/gi, ' per day').replace(/\/दिन/g, ' per day').replace(/&/g, ' and ');
+        s = s.replace(/\/day/gi, ' per day').replace(/\/दिन/g, ' per day').replace(/&/g, ' and ').replace(/\s*\/\s*/g, ' or ');
       }
+      s = s.replace(/([A-Za-z\u0900-\u097F)\]])\s*:\s+/g, '$1, ');
       s = s.replace(/%/g, ' percent');
-      s = s.replace(/\s*,\s*,+/g, ', ').replace(/\s*\.\s*\.+/g, '. ').replace(/\s+([,.!?।])/g, '$1').replace(/\s+/g, ' ').trim();
+      s = s.replace(/\s*,\s*,+/g, ', ').replace(/\s*\.\s*\.+/g, '. ').replace(/,\s*\./g, '. ').replace(/\s+([,.!?।])/g, '$1').replace(/\s+/g, ' ').trim();
       return s;
+    }
+
+    function _hinglishToHindiClientPhonetic(text) {
+      const map = {
+        namaste: 'नमस्ते', aaj: 'आज', kal: 'कल', parso: 'परसों', abhi: 'अभी', mahine: 'महीने', mahina: 'महीना',
+        hafte: 'हफ्ते', hafta: 'हफ्ता', roz: 'रोज़', aap: 'आप', aapka: 'आपका', aapke: 'आपके', aapki: 'आपकी',
+        main: 'मैं', hu: 'हूँ', hai: 'है', hain: 'हैं', hua: 'हुआ', huye: 'हुए', hui: 'हुई',
+        kharch: 'खर्च', kharcha: 'खर्चा', rupaye: 'रुपये', paise: 'पैसे', bacha: 'बचा', bache: 'बचे', bachega: 'बचेगा',
+        bachenge: 'बचेंगे', kitna: 'कितना', kitne: 'कितने', sabse: 'सबसे', zyada: 'ज़्यादा', kam: 'कम',
+        kul: 'कुल', batao: 'बताओ', bataye: 'बताएं', puch: 'पूछ', puchna: 'पूछना',aur: 'और',
+        mein: 'में', se: 'से', par: 'पर', pe: 'पर', ko: 'को', ka: 'का', ki: 'की', ke: 'के',
+        nahi: 'नहीं', haan: 'हाँ', bhi: 'भी', karo: 'करो', karein: 'करें', sakte: 'सकते', chahiye: 'चाहिए',
+        badhiya: 'बढ़िया', aram: 'आराम', rukiye: 'रुकिए', milakar: 'मिलाकर', hisaab: 'हिसाब', finly: 'फ़िनली'
+      };
+      let out = String(text || '').replace(/\bis\s+(mahine|hafte|saal|baar)\b/gi, 'इस $1');
+      out = out.replace(/\bme\s+(kitna|kitne|total|kul|abhi|\d+)/gi, 'में $1');
+      out = out.replace(/\b(aaj|kal|budget|account|accounts|category|food|dining|bank|upi|cash)\s+me\b/gi, '$1 में');
+      out = out.replace(/\bUPI\b/gi, 'यू पी आई').replace(/\bEMI\b/gi, 'ई एम आई').replace(/\bSIP\b/gi, 'एस आई पी');
+      out = out.replace(/\b([A-Za-z]+)\b/g, (m, w) => map[w.toLowerCase()] || m);
+      return out;
     }
 
     function _splitSpeechChunks(text, maxLen = 175) {
@@ -15900,14 +15962,38 @@
       return chunks;
     }
 
-    function _resetSpeakerBtn(btnElement) {
+    function _setSpeakerBtnState(btnElement, mode) {
       if (!btnElement) return;
-      btnElement.classList.remove('speaking');
-      btnElement.innerHTML = '<span class="material-icons-round" style="font-size:15px;">volume_up</span><span>Suniye</span>';
+      btnElement.classList.remove('speaking', 'loading');
+      if (mode === 'loading') {
+        btnElement.classList.add('loading');
+        btnElement.innerHTML = '<span class="material-icons-round" style="font-size:15px;">graphic_eq</span><span>Voice...</span>';
+      } else if (mode === 'speaking') {
+        btnElement.classList.add('speaking');
+        btnElement.innerHTML = '<span class="material-icons-round" style="font-size:15px;">stop_circle</span><span>Speaking...</span>';
+      } else {
+        btnElement.innerHTML = '<span class="material-icons-round" style="font-size:15px;">volume_up</span><span>Suniye</span>';
+      }
+    }
+
+    function _resetSpeakerBtn(btnElement) {
+      _setSpeakerBtnState(btnElement, 'idle');
     }
 
     function stopSpeechSynthesis() {
       _activeSpeechSessionId++;
+      if (_activeTtsAbort) {
+        try { _activeTtsAbort.abort(); } catch (e) {}
+        _activeTtsAbort = null;
+      }
+      if (_finlyAudioPlayer) {
+        try {
+          _finlyAudioPlayer.onended = null;
+          _finlyAudioPlayer.onerror = null;
+          _finlyAudioPlayer.pause();
+          _finlyAudioPlayer.currentTime = 0;
+        } catch (e) {}
+      }
       if ('speechSynthesis' in window) {
         try { window.speechSynthesis.cancel(); } catch (e) {}
       }
@@ -15917,35 +16003,84 @@
       }
     }
 
-    function readMessageAloud(spokenText, btnElement, explicitLangMode = '') {
-      triggerHaptic('light');
+    function _unlockAudioPlayerSync() {
+      if (!_finlyAudioPlayer) return;
+      try {
+        _finlyAudioPlayer.onended = null;
+        _finlyAudioPlayer.onerror = null;
+        _finlyAudioPlayer.muted = true;
+        _finlyAudioPlayer.src = _SILENT_WAV_DATA;
+        const p = _finlyAudioPlayer.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) {}
+    }
+
+    function _storeTtsBlobCache(key, url) {
+      _ttsBlobCache.set(key, url);
+      while (_ttsBlobCache.size > 40) {
+        const oldestKey = _ttsBlobCache.keys().next().value;
+        const oldestUrl = _ttsBlobCache.get(oldestKey);
+        _ttsBlobCache.delete(oldestKey);
+        try { URL.revokeObjectURL(oldestUrl); } catch (e) {}
+      }
+    }
+
+    async function _playAudioBlobUrl(blobUrl, btnElement, sessionId) {
+      if (!_finlyAudioPlayer || sessionId !== _activeSpeechSessionId) return false;
+      try {
+        _finlyAudioPlayer.onended = null;
+        _finlyAudioPlayer.onerror = null;
+        _finlyAudioPlayer.pause();
+        _finlyAudioPlayer.muted = false;
+        _finlyAudioPlayer.playbackRate = 1.0;
+        _finlyAudioPlayer.src = blobUrl;
+        _finlyAudioPlayer.currentTime = 0;
+        _setSpeakerBtnState(btnElement, 'speaking');
+        _finlyAudioPlayer.onended = () => {
+          if (sessionId === _activeSpeechSessionId && currentActiveSpeakerBtn === btnElement) {
+            _resetSpeakerBtn(btnElement);
+            currentActiveSpeakerBtn = null;
+          }
+        };
+        _finlyAudioPlayer.onerror = () => {
+          if (sessionId === _activeSpeechSessionId) {
+            stopSpeechSynthesis();
+          }
+        };
+        await _finlyAudioPlayer.play();
+        return sessionId === _activeSpeechSessionId;
+      } catch (err) {
+        return false;
+      }
+    }
+
+    function _speakViaBrowserFallback(cleanSpeech, btnElement, langMode, sessionId) {
+      if (sessionId !== _activeSpeechSessionId) return;
       if (!('speechSynthesis' in window)) {
+        if (currentActiveSpeakerBtn === btnElement) {
+          _resetSpeakerBtn(btnElement);
+          currentActiveSpeakerBtn = null;
+        }
         showAppToast('Audio readout not supported on this browser.');
         return;
       }
 
-      if ((window.speechSynthesis.speaking || window.speechSynthesis.pending) && currentActiveSpeakerBtn === btnElement) {
-        stopSpeechSynthesis();
+      const picked = _pickIndianFemaleVoice(langMode);
+      const isHindiVoice = !picked.voice || /^hi/i.test(String(picked.langTag || ''));
+      const spokenScript = (langMode === 'hinglish' && isHindiVoice)
+        ? _hinglishToHindiClientPhonetic(cleanSpeech)
+        : (langMode === 'en' ? cleanSpeech.replace(/\bUPI\b/gi, 'U P I') : cleanSpeech);
+
+      const chunks = _splitSpeechChunks(spokenScript, 175);
+      if (chunks.length === 0) {
+        if (currentActiveSpeakerBtn === btnElement) {
+          _resetSpeakerBtn(btnElement);
+          currentActiveSpeakerBtn = null;
+        }
         return;
       }
 
-      stopSpeechSynthesis();
-
-      const langMode = _detectSpeechLangMode(spokenText, explicitLangMode);
-      const cleanSpeech = _prepareClientSpeechText(spokenText, langMode);
-      if (!cleanSpeech) return;
-
-      const chunks = _splitSpeechChunks(cleanSpeech, 175);
-      if (chunks.length === 0) return;
-
-      const sessionId = ++_activeSpeechSessionId;
-      const picked = _pickIndianFemaleVoice(langMode);
-      currentActiveSpeakerBtn = btnElement || null;
-      if (btnElement) {
-        btnElement.classList.add('speaking');
-        btnElement.innerHTML = '<span class="material-icons-round" style="font-size:15px;">stop_circle</span><span>Speaking...</span>';
-      }
-
+      _setSpeakerBtnState(btnElement, 'speaking');
       let idx = 0;
       const speakNext = () => {
         if (sessionId !== _activeSpeechSessionId) return;
@@ -15959,8 +16094,8 @@
         const utter = new SpeechSynthesisUtterance(chunks[idx++]);
         utter.lang = picked.langTag;
         if (picked.voice) utter.voice = picked.voice;
-        utter.rate = (langMode === 'hi' || langMode === 'hinglish') ? 0.93 : 0.95;
-        utter.pitch = 1.05;
+        utter.rate = (langMode === 'hi' || langMode === 'hinglish') ? 0.96 : 0.98;
+        utter.pitch = 1.0;
         utter.onend = () => speakNext();
         utter.onerror = () => {
           if (sessionId === _activeSpeechSessionId) {
@@ -15974,7 +16109,71 @@
         }
       };
 
-      speakNext();
+      // Small delay prevents Chromium from dropping the first word right after cancel()
+      setTimeout(() => {
+        if (sessionId === _activeSpeechSessionId) speakNext();
+      }, 60);
+    }
+
+    async function readMessageAloud(spokenText, btnElement, explicitLangMode = '') {
+      triggerHaptic('light');
+      if (btnElement && currentActiveSpeakerBtn === btnElement) {
+        stopSpeechSynthesis();
+        return;
+      }
+
+      stopSpeechSynthesis();
+
+      const langMode = _detectSpeechLangMode(spokenText, explicitLangMode);
+      const cleanSpeech = _prepareClientSpeechText(spokenText, langMode);
+      if (!cleanSpeech) return;
+
+      const sessionId = ++_activeSpeechSessionId;
+      currentActiveSpeakerBtn = btnElement || null;
+      const ttsCacheKey = `${langMode}::${cleanSpeech}`;
+
+      if (_ttsBlobCache.has(ttsCacheKey) && _finlyAudioPlayer) {
+        const cachedOk = await _playAudioBlobUrl(_ttsBlobCache.get(ttsCacheKey), btnElement, sessionId);
+        if (cachedOk) return;
+      }
+
+      if (navigator.onLine && APP_STATE && APP_STATE.token && _finlyAudioPlayer && typeof fetch !== 'undefined') {
+        _unlockAudioPlayerSync();
+        _setSpeakerBtnState(btnElement, 'loading');
+        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        _activeTtsAbort = ctrl;
+        const timeoutId = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 6500) : null;
+
+        try {
+          const resp = await authorizedFetch(`${API_BASE}/ai-mentor/tts`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: cleanSpeech, lang_mode: langMode }),
+            signal: ctrl ? ctrl.signal : undefined,
+          });
+          if (timeoutId) clearTimeout(timeoutId);
+          if (_activeTtsAbort === ctrl) _activeTtsAbort = null;
+          if (sessionId !== _activeSpeechSessionId) return;
+
+          const ctype = resp && resp.headers ? String(resp.headers.get('content-type') || '') : '';
+          if (resp && resp.ok && ctype.includes('audio')) {
+            const audioBlob = await resp.blob();
+            if (sessionId !== _activeSpeechSessionId) return;
+            if (audioBlob && audioBlob.size > 200) {
+              const blobUrl = URL.createObjectURL(audioBlob);
+              _storeTtsBlobCache(ttsCacheKey, blobUrl);
+              const played = await _playAudioBlobUrl(blobUrl, btnElement, sessionId);
+              if (played) return;
+            }
+          }
+        } catch (netErr) {
+          if (timeoutId) clearTimeout(timeoutId);
+          if (_activeTtsAbort === ctrl) _activeTtsAbort = null;
+        }
+      }
+
+      if (sessionId !== _activeSpeechSessionId) return;
+      _speakViaBrowserFallback(cleanSpeech, btnElement, langMode, sessionId);
     }
 
     // High-Precision Markdown Formatter (ChatGPT-Style Rich Text)

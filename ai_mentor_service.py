@@ -1059,7 +1059,7 @@ def _build_llm_system_prompt(
     return (
         "You are Finly — a friendly, fast, ChatGPT-grade personal finance companion in Expense Tracker Pro.\n"
         "RULES:\n"
-        "1. Reply warmly, clearly & concisely (2-5 short lines or crisp bullets with bold **numbers**).\n"
+        "1. Reply warmly, clearly & concisely (2-5 short lines or crisp bullets with bold **numbers**; write clean natural phrasing without cryptic shorthand).\n"
         "2. ONLY cite exact figures from LEDGER_DATA below; never guess or invent amounts.\n"
         "3. NO THINKING TRACE: Output ONLY the final clean Markdown reply.\n"
         f"4. Language: {lang_rule}\n"
@@ -1243,18 +1243,131 @@ _SPOKEN_MONTHS = (
     "", "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
 )
+_SPOKEN_MONTHS_HI = (
+    "", "जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
+    "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर",
+)
+
+# Careful, unambiguous Romanized Hindi -> Devanagari map so Indian neural TTS reads Hinglish naturally
+_HINGLISH_TTS_PHRASES = (
+    (r"\bis\s+(mahine|hafte|saal|baat|bar|baar|ke|par|pe|se|ka|ki|ko)\b", r"इस \1"),
+    (r"\bme\s+(kitna|kitne|kitni|total|kul|abhi|kya|bhi|sirf|zyada|kam|sabse|se|\d+)\b", r"में \1"),
+    (r"\b(aaj|kal|parso|budget|account|accounts|category|bank|cash|upi|card|wallet|kharch|kharcha|rupaye|month|mahine|hafte|baare|batao|hisab|hisaab|list|goal|goals|dining|food|shopping|transport|rent|bills|health|petrol|coffee|chai|uber)\s+me\b", r"\1 में"),
+    (r"\b(kar|bhej|jod|de|le|bata|daal|likh)\s+do\b", r"\1 दो"),
+    (r"\bto\s+(aap|kya|fir|phir|kal|aaj|kabhi|nahi|kar|karo|karein|batao|bataye|bataiye|rukiye|bhai|yaar)\b", r"तो \1"),
+    (r"\bfor\s+day\b|\bper\s+day\b", "प्रति दिन"),
+    (r"\bsafe\s+daily\s+limit\b", "सेफ डेली लिमिट"),
+    (r"\bdaily\s+safe\s+limit\b", "डेली सेफ लिमिट"),
+    (r"\bactive\s+savings\s+goals\b", "एक्टिव सेविंग्स गोल्स"),
+    (r"\bupcoming\s+bills\b", "आने वाले बिल्स"),
+)
+
+_HINGLISH_TO_DEV_MAP = {
+    "namaste": "नमस्ते", "namaskar": "नमस्कार", "pranam": "प्रणाम", "shukriya": "शुक्रिया",
+    "dhanyawad": "धन्यवाद", "swagat": "स्वागत", "kripya": "कृपया", "finly": "फ़िनली",
+    "aaj": "आज", "kal": "कल", "parso": "परसों", "abhi": "अभी", "ab": "अब",
+    "kabhi": "कभी", "jab": "जब", "tab": "तब", "pehle": "पहले", "baad": "बाद",
+    "aajkal": "आजकल", "roz": "रोज़", "mahina": "महीना", "mahine": "महीने",
+    "hafta": "हफ्ता", "hafte": "हफ्ते", "saal": "साल", "din": "दिन", "dinon": "दिनों",
+    "pichle": "पिछले", "agle": "अगले", "tak": "तक",
+    "aap": "आप", "aapka": "आपका", "aapke": "आपके", "aapki": "आपकी",
+    "main": "मैं", "mujhe": "मुझे", "mujhse": "मुझसे", "mera": "मेरा", "mere": "मेरे", "meri": "मेरी",
+    "hum": "हम", "hamara": "हमारा", "tum": "तुम", "apna": "अपना", "apne": "अपने", "apni": "अपनी",
+    "bhai": "भाई", "yaar": "यार", "dost": "दोस्त",
+    "kya": "क्या", "kaise": "कैसे", "kaisa": "कैसा", "kaisi": "कैसी", "kaun": "कौन", "kahan": "कहाँ",
+    "kitna": "कितना", "kitne": "कितने", "kitni": "कितनी", "kyu": "क्यों", "kyon": "क्यों",
+    "kharch": "खर्च", "kharcha": "खर्चा", "kharche": "खर्चे", "kharidari": "खरीदारी",
+    "kharid": "खरीद", "khareed": "खरीद", "rupaye": "रुपये", "rupay": "रुपये", "rupees": "रुपये",
+    "paisa": "पैसा", "paise": "पैसे", "bachat": "बचत", "hisaab": "हिसाब", "hisab": "हिसाब",
+    "bacha": "बचा", "bache": "बचे", "bachi": "बची", "bachega": "बचेगा", "bachegi": "बचेगी", "bachenge": "बचेंगे",
+    "lakh": "लाख", "crore": "करोड़", "hazaar": "हज़ार", "hazar": "हज़ार",
+    "hua": "हुआ", "huye": "हुए", "hue": "हुए", "hui": "हुई", "hai": "है", "hain": "हैं", "hu": "हूँ", "ho": "हो",
+    "tha": "था", "the": "थे", "thi": "थी", "raha": "रहा", "rahe": "रहे", "rahi": "रही",
+    "chal": "चल", "mila": "मिला", "mile": "मिले", "mili": "मिली", "gaya": "गया", "gaye": "गए", "gayi": "गई",
+    "kar": "कर", "karo": "करो", "karein": "करें", "karna": "करना", "karne": "करने", "karta": "करता",
+    "sakta": "सकता", "sakte": "सकते", "sakti": "सकती", "chahiye": "चाहिए",
+    "batao": "बताओ", "bataye": "बताएं", "bataiye": "बताइए", "bata": "बता",
+    "puch": "पूछ", "pucho": "पूछो", "puchna": "पूछना", "jod": "जोड़", "dekh": "देख", "dekho": "देखो", "dekhna": "देखना",
+    "lena": "लेना", "dena": "देना", "dabaye": "दबाएं", "daba": "दबा", "rukiye": "रुकिए", "ruko": "रुको",
+    "sabse": "सबसे", "zyada": "ज़्यादा", "jyada": "ज़्यादा", "kam": "कम", "kul": "कुल", "milakar": "मिलाकर",
+    "total": "टोटल", "badhiya": "बढ़िया", "badiya": "बढ़िया", "aram": "आराम", "aaram": "आराम",
+    "thoda": "थोड़ा", "bahut": "बहुत", "bohot": "बहुत", "bilkul": "बिल्कुल", "lagbhag": "लगभग",
+    "sahi": "सही", "galat": "गलत", "sab": "सब", "saare": "सारे", "sabhi": "सभी", "baaki": "बाकी",
+    "kuch": "कुछ", "koi": "कोई", "kisi": "किसी", "naya": "नया", "naye": "नए", "nayi": "नई",
+    "bada": "बड़ा", "badi": "बड़ी", "bade": "बड़े", "chota": "छोटा", "agla": "अगला",
+    "baare": "बारे", "neeche": "नीचे", "upar": "ऊपर", "andar": "अंदर", "samne": "सामने",
+    "mein": "में", "se": "से", "pe": "पर", "par": "पर", "ko": "को", "ka": "का", "ki": "की", "ke": "के",
+    "aur": "और", "ya": "या", "lekin": "लेकिन", "magar": "मगर", "kyunki": "क्योंकि", "agar": "अगर",
+    "toh": "तो", "bhi": "भी", "nahi": "नहीं", "nhi": "नहीं", "haan": "हाँ", "ha": "हाँ", "na": "ना",
+    "ye": "यह", "yeh": "यह", "woh": "वो", "wo": "वो", "iske": "इसके", "iska": "इसका", "uski": "उसकी",
+    "ek": "एक", "teen": "तीन", "char": "चार", "paanch": "पांच",
+}
+_HINGLISH_WORD_RE = re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(_HINGLISH_TO_DEV_MAP, key=len, reverse=True)) + r")\b", re.IGNORECASE)
+
+
+def _format_indian_large_number(whole_num: int, lang_mode: str) -> str:
+    """Formats amounts >= 1,00,000 in natural Indian lakh/crore spoken phrasing."""
+    if whole_num < 100000:
+        return str(whole_num)
+    crore, rem = divmod(whole_num, 10000000)
+    lakh, rem = divmod(rem, 100000)
+    thousand, rest = divmod(rem, 1000)
+    parts: List[str] = []
+    if lang_mode == "hi":
+        if crore:
+            parts.append(f"{crore} करोड़")
+        if lakh:
+            parts.append(f"{lakh} लाख")
+        if thousand:
+            parts.append(f"{thousand} हज़ार")
+        if rest:
+            parts.append(str(rest))
+    elif lang_mode == "hinglish":
+        if crore:
+            parts.append(f"{crore} crore")
+        if lakh:
+            parts.append(f"{lakh} lakh")
+        if thousand:
+            parts.append(f"{thousand} hazaar")
+        if rest:
+            parts.append(str(rest))
+    else:
+        if crore:
+            parts.append(f"{crore} crore")
+        if lakh:
+            parts.append(f"{lakh} lakh")
+        if thousand:
+            parts.append(f"{thousand} thousand")
+        if rest:
+            parts.append(str(rest))
+    return " ".join(parts) if parts else str(whole_num)
+
+
+def _clean_sentence_truncate(s: str, max_len: int = 680) -> str:
+    if len(s) <= max_len:
+        return s
+    cut = s[:max_len]
+    best = max(cut.rfind("।"), cut.rfind("."), cut.rfind("!"), cut.rfind("?"))
+    if best >= int(max_len * 0.3):
+        return cut[: best + 1].strip()
+    sp = cut.rfind(" ")
+    return (cut[:sp] if sp > 40 else cut).strip()
 
 
 def _format_spoken_speech(raw_text: str, lang_mode: str = "en") -> str:
-    """Converts markdown/emoji ledger output into natural spoken sentences per language."""
+    """Converts markdown/emoji ledger output into natural, human conversational speech."""
     s = str(raw_text or "").strip()
     if not s:
         return ""
 
     def _money_sub(m):
         sym_ch = m.group(1)
-        whole = m.group(2).replace(",", "")
+        whole_str = m.group(2).replace(",", "")
         frac = m.group(3) or ""
+        try:
+            whole_display = _format_indian_large_number(int(whole_str), lang_mode)
+        except Exception:
+            whole_display = whole_str
         if sym_ch == "₹":
             unit = "रुपये" if lang_mode == "hi" else ("rupaye" if lang_mode == "hinglish" else "rupees")
             sub_u = "पैसे" if lang_mode == "hi" else "paise"
@@ -1266,37 +1379,126 @@ def _format_spoken_speech(raw_text: str, lang_mode: str = "en") -> str:
             sub_u = ""
         if frac and frac != "00":
             frac_num = str(int(frac))
-            return f"{whole} {unit} {frac_num} {sub_u}".strip()
-        return f"{whole} {unit}".strip()
+            return f"{whole_display} {unit} {frac_num} {sub_u}".strip()
+        return f"{whole_display} {unit}".strip()
 
     s = re.sub(r"([₹$€£])\s*([\d,]+)(?:\.(\d{1,2}))?", _money_sub, s)
+
+    # Convert ratios like "8400 rupaye / 20000 rupaye" into natural phrasing before slash cleanup
+    if lang_mode == "hi":
+        s = re.sub(
+            r"(\d[\w\s]*?(?:रुपये|पैसे|डॉलर)?)\s*/\s*(\d[\w\s]*?(?:रुपये|पैसे|डॉलर))",
+            r"\1, \2 में से",
+            s,
+        )
+    elif lang_mode == "hinglish":
+        s = re.sub(
+            r"(\d[\w\s]*?(?:rupaye|paise|dollar)?)\s*/\s*(\d[\w\s]*?(?:rupaye|paise|dollar))",
+            r"\1, \2 me se",
+            s,
+        )
+    else:
+        s = re.sub(
+            r"(\d[\w\s]*?(?:rupees|paise|dollars)?)\s*/\s*(\d[\w\s]*?(?:rupees|paise|dollars))",
+            r"\1 out of \2",
+            s,
+        )
 
     def _date_sub(m):
         try:
             mo = int(m.group(2))
             dy = int(m.group(3))
             if 1 <= mo <= 12:
-                return f"{dy} {_SPOKEN_MONTHS[mo]}"
+                mon_tbl = _SPOKEN_MONTHS_HI if lang_mode == "hi" else _SPOKEN_MONTHS
+                return f"{dy} {mon_tbl[mo]}"
         except Exception:
             pass
         return m.group(0)
 
     s = re.sub(r"\b(20\d{2})-(\d{2})-(\d{2})\b", _date_sub, s)
-    s = re.sub(r"[*_#`\[\]~>|]", "", s)
+    s = re.sub(r"[*_#`\[\]~>]", "", s)
     s = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27BF]+", "", s)
+    s = re.sub(r"\s*\|\s*", ", ", s)
+    s = re.sub(r"\s*(?:->|→|=>)\s*", ", ", s)
     s = s.replace("—", ", ").replace("•", ", ").replace("\n", ". ")
+    s = re.sub(r"\b50\s*/\s*30\s*/\s*20\b", "50 30 20", s)
     if lang_mode == "hi":
         s = s.replace("/दिन", " प्रति दिन").replace("/day", " प्रति दिन").replace("&", " और ")
+        s = re.sub(r"\bvs\.?\b", "और", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bMTD\b", "इस महीने", s)
+        s = re.sub(r"\bAvg\.?\b", "औसत", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bEst\.?\b|\bApprox\.?\b", "लगभग", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bTxns?\b", "ट्रांजैक्शन", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s*/\s*", " या ", s)
     elif lang_mode == "hinglish":
         s = s.replace("/day", " roz").replace("/दिन", " roz").replace("&", " aur ")
+        s = re.sub(r"\bvs\.?\b", "aur", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bMTD\b", "is mahine", s)
+        s = re.sub(r"\bAvg\.?\b", "average", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bEst\.?\b|\bApprox\.?\b", "lagbhag", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bTxns?\b", "transactions", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s*/\s*", " ya ", s)
     else:
         s = s.replace("/day", " per day").replace("/दिन", " per day").replace("&", " and ")
+        s = re.sub(r"\bvs\.?\b", "versus", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bMTD\b", "this month", s)
+        s = re.sub(r"\bAvg\.?\b", "average", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bEst\.?\b", "estimated", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bApprox\.?\b", "about", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bTxns?\b", "transactions", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s*/\s*", " or ", s)
+    s = re.sub(r"([A-Za-z\u0900-\u097F)\]])\s*:\s+", r"\1, ", s)
     s = s.replace("%", " percent")
     s = re.sub(r"\s*,\s*,+", ", ", s)
     s = re.sub(r"\s*\.\s*\.+", ". ", s)
+    s = re.sub(r",\s*\.", ".", s)
     s = re.sub(r"\s+([,.!?।])", r"\1", s)
     s = re.sub(r"\s+", " ", s).strip(" ,")
-    return s[:340]
+    return _clean_sentence_truncate(s, 680)
+
+
+def prepare_tts_script(raw_text: str, lang_mode: str = "en") -> str:
+    """
+    Produces phonetic-clean, human-natural script for neural Indian voices:
+    - Expands acronyms (UPI, EMI, SIP) so voices speak clearly instead of guessing words.
+    - Converts Hinglish Roman Hindi vocabulary to native Devanagari while preserving English finance words.
+    - Groups 4-5 digit numbers with commas for natural Indian rhythm.
+    """
+    s = _format_spoken_speech(raw_text, lang_mode)
+    if not s:
+        return ""
+
+    # Insert clean thousands comma for 4-5 digit numbers so Indian TTS reads thousands smoothly
+    def _group_num(m):
+        try:
+            n = int(m.group(0))
+            if 1000 <= n < 100000:
+                return f"{n:,}"
+        except Exception:
+            pass
+        return m.group(0)
+
+    s = re.sub(r"\b\d{4,5}\b", _group_num, s)
+
+    if lang_mode in ("hi", "hinglish"):
+        s = re.sub(r"\bFinly\b", "फ़िनली", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bUPI\b", "यू पी आई", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bEMI\b", "ई एम आई", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bSIP\b", "एस आई पी", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bATM\b", "ए टी एम", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bOTP\b", "ओ टी पी", s, flags=re.IGNORECASE)
+        if lang_mode == "hinglish":
+            for pat, rep in _HINGLISH_TTS_PHRASES:
+                s = re.sub(pat, rep, s, flags=re.IGNORECASE)
+            s = _HINGLISH_WORD_RE.sub(lambda m: _HINGLISH_TO_DEV_MAP.get(m.group(1).lower(), m.group(1)), s)
+    else:
+        s = re.sub(r"\bUPI\b", "U P I", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bEMI\b", "E M I", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bSIP\b", "S I P", s, flags=re.IGNORECASE)
+        s = re.sub(r"\bOTP\b", "O T P", s, flags=re.IGNORECASE)
+
+    s = re.sub(r"\s+", " ", s).strip()
+    return _clean_sentence_truncate(s, 720)
 
 
 def _format_llm_output(
@@ -1318,13 +1520,13 @@ def _format_llm_output(
 
     return {
         "reply": reply,
-        "spoken_text": spoken[:340],
-        "lang_mode": lang_mode,
+        "spoken_text": spoken[:680],
         "decision_badge": parsed.get("decision_badge"),
         "action_button": parsed.get("action_button"),
         "followup_chips": chips,
         "engine_mode": "llm",
         "provider": provider,
+        "lang_mode": lang_mode,
     }
 
 
@@ -1865,20 +2067,20 @@ def smart_conversational_engine(
         if lang_mode == "hi":
             return _reply(
                 f"तैयार है! **{_format_currency(amt, sym)}** (**{cat_name}**, **{ch}**) रिकॉर्ड करने के लिए नीचे टैप करें 👇",
-                f"{cat_name} में {int(amt)} रुपये जोड़ने के लिए नीचे बटन दबाएं।",
+                f"{cat_name} में {_format_currency(amt, sym)} जोड़ने के लिए नीचे बटन दबाएं।",
                 ["आज का खर्च?", "बचा हुआ बजट?"],
                 action=action,
             )
         if lang_mode == "hinglish":
             return _reply(
                 f"Done! **{_format_currency(amt, sym)}** (**{cat_name}**, **{ch}**) record karne ke liye neeche tap karein 👇",
-                f"{cat_name} me {int(amt)} rupaye add karne ke liye neeche button dabaye.",
+                f"{cat_name} me {_format_currency(amt, sym)} add karne ke liye neeche button dabaye.",
                 ["Aaj ka kharcha?", "Bacha hua budget?"],
                 action=action,
             )
         return _reply(
             f"Ready! Tap below to log **{_format_currency(amt, sym)}** under **{cat_name}** via **{ch}** 👇",
-            f"Tap below to record {int(amt)} under {cat_name}.",
+            f"Ready! Tap below to record {_format_currency(amt, sym)} under {cat_name}.",
             ["Today's spend?", "Remaining budget?"],
             action=action,
         )
@@ -1893,20 +2095,20 @@ def smart_conversational_engine(
             if lang_mode == "hi":
                 return _reply(
                     f"✅ **हाँ, आप {_format_currency(check_amt, sym)} खर्च कर सकते हैं।**\n• अभी बचा बजट: **{_format_currency(remaining, sym)}**\n• इसके बाद बचेगा: **{_format_currency(buf, sym)}** (नई डेली लिमिट **{_format_currency(new_cap, sym)}/दिन**)",
-                    f"हाँ, आप {int(check_amt)} रुपये खर्च कर सकते हैं। इसके बाद भी {int(buf)} रुपये बचेंगे।",
+                    f"हाँ, आप {_format_currency(check_amt, sym)} आराम से खर्च कर सकते हैं। इसके बाद भी {_format_currency(buf, sym)} बचेंगे।",
                     ["बचा हुआ बजट?", "आज का खर्च?"],
                     badge=safe_badge,
                 )
             if lang_mode == "hinglish":
                 return _reply(
                     f"✅ **Haan, aap {_format_currency(check_amt, sym)} aram se kharch kar sakte ho.**\n• Abhi bacha hua budget: **{_format_currency(remaining, sym)}**\n• Kharidari ke baad bachega: **{_format_currency(buf, sym)}** (naya safe limit **{_format_currency(new_cap, sym)}/day**)",
-                    f"Haan, {int(check_amt)} rupaye le sakte ho. Iske baad {int(buf)} rupaye bachenge.",
+                    f"Haan, aap {_format_currency(check_amt, sym)} aram se kharch kar sakte ho. Iske baad bhi {_format_currency(buf, sym)} bachenge.",
                     ["Bacha hua budget?", "Paisa kaise bachaye?"],
                     badge=safe_badge,
                 )
             return _reply(
                 f"✅ **Yes, {_format_currency(check_amt, sym)} fits within your budget.**\n• Current Remaining Budget: **{_format_currency(remaining, sym)}**\n• After Purchase: **{_format_currency(buf, sym)}** (**{_format_currency(new_cap, sym)}/day** safe pace for {days_left} days)",
-                f"Yes, you can afford {int(check_amt)}, leaving {int(buf)} in your remaining budget.",
+                f"Yes, you can comfortably spend {_format_currency(check_amt, sym)}, leaving {_format_currency(buf, sym)} in your remaining budget.",
                 ["Budget status?", "Top category?"],
                 badge=safe_badge,
             )
@@ -1916,20 +2118,20 @@ def smart_conversational_engine(
             if lang_mode == "hi":
                 return _reply(
                     f"🛑 **थोड़ा रुकें:** {_format_currency(check_amt, sym)} आपके बचे बजट (**{_format_currency(remaining, sym)}**) से **{_format_currency(over, sym)}** ज़्यादा है। अगले महीने प्लान करना बेहतर रहेगा।",
-                    f"रुकिए! यह खर्च आपके बजट से {int(over)} रुपये ज़्यादा है।",
+                    f"रुकिए, यह खर्च आपके बचे बजट से {_format_currency(over, sym)} ज़्यादा है।",
                     ["पैसे कैसे बचाएं?", "टॉप खर्च किसमें?"],
                     badge=badge,
                 )
             if lang_mode == "hinglish":
                 return _reply(
                     f"🛑 **Thoda wait karein:** {_format_currency(check_amt, sym)} aapke bache budget (**{_format_currency(remaining, sym)}**) se **{_format_currency(over, sym)}** zyada hai. Zaruri na ho to agle cycle tak rokna safe rahega.",
-                    f"Rukiye! Ye aapke budget se {int(over)} rupaye zyada hai.",
+                    f"Rukiye, ye kharch aapke bache budget se {_format_currency(over, sym)} zyada hai.",
                     ["Paisa kaise bachaye?", "Bacha budget kitna?"],
                     badge=badge,
                 )
             return _reply(
                 f"🛑 **Hold on:** {_format_currency(check_amt, sym)} exceeds your remaining budget (**{_format_currency(remaining, sym)}**) by **{_format_currency(over, sym)}**. Deferring or trimming non-essential spend would keep you safe.",
-                f"Caution: that exceeds your remaining budget by {int(over)}.",
+                f"Heads up, {_format_currency(check_amt, sym)} goes {_format_currency(over, sym)} over your remaining budget.",
                 ["How to save more?", "Top expense?"],
                 badge=badge,
             )
@@ -1953,16 +2155,22 @@ def smart_conversational_engine(
         hdr = "हालिया ट्रांजैक्शन:" if lang_mode == "hi" else ("Aapke recent transactions:" if lang_mode == "hinglish" else "Recent transactions:")
         first_tx = shown[0]
         if lang_mode == "hi":
-            sp_latest = f"सबसे हालिया खर्च {first_tx['category_name']} में {int(first_tx['amount'])} रुपये का है।"
+            sp_latest = f"सबसे हालिया खर्च {first_tx['category_name']} में {_format_currency(first_tx['amount'], sym)} का है।"
         elif lang_mode == "hinglish":
-            sp_latest = f"Sabse recent transaction {first_tx['category_name']} me {int(first_tx['amount'])} rupaye ka hai."
+            sp_latest = f"Sabse recent transaction {first_tx['category_name']} me {_format_currency(first_tx['amount'], sym)} ka hai."
         else:
-            sp_latest = f"Your latest transaction is {int(first_tx['amount'])} rupees under {first_tx['category_name']}."
+            sp_latest = f"Your latest transaction is {_format_currency(first_tx['amount'], sym)} under {first_tx['category_name']}."
         return _reply(f"**{hdr}**\n" + "\n".join(lines), sp_latest, ["Today's spend?", "All Time History"])
 
     # 7. DYNAMIC TARGETED LEDGER QUERY (Any Combination of Time Window + Category + Subcategory + Payment Channel!)
     has_targeted_scope = bool(time_label or entities["category"] or entities["subcategory"] or entities["payment_channel"])
-    is_budget_only = any(k in eff_tokens for k in ("budget", "limit", "runway", "bacha", "remaining")) and not time_label and not entities["category"] and not entities["payment_channel"]
+    has_spend_word = any(k in eff_tokens for k in ("spend", "spent", "expense", "expenses", "kharch", "kharcha", "kharche", "gaya")) or ("खर्च" in eff_low)
+    is_budget_only = (
+        (any(k in eff_tokens for k in ("budget", "limit", "runway", "bacha", "remaining")) or ("बजट" in eff_low))
+        and (not time_label or (time_label == "this_month" and not has_spend_word))
+        and not entities["category"]
+        and not entities["payment_channel"]
+    )
 
     if has_targeted_scope and not is_budget_only:
         res = _query_ledger_from_context(
@@ -2020,29 +2228,33 @@ def smart_conversational_engine(
                 preview_items.append(f"• {tx['category_name']}{sub_lbl}: **{_format_currency(tx['amount'], sym)}** ({tx['account_name']})")
             tx_preview = "\n\n" + "\n".join(preview_items)
 
+        scope_spoken = " ".join(scope_parts)
         if lang_mode == "hi":
+            scope_in_spoken = f" {scope_spoken} पर" if scope_spoken else ""
             if q_cnt == 0:
                 reply = f"{t_hi}{scope_str} कोई खर्च रिकॉर्ड नहीं हुआ है (**{sym}0.00**)। 👍"
-                spoken = f"{t_hi} कोई खर्च नहीं हुआ है।"
+                spoken = f"{t_hi}{scope_in_spoken} कोई खर्च नहीं हुआ है।"
             else:
                 reply = f"{t_hi}{scope_str} कुल **{_format_currency(q_amt, sym)}** खर्च हुए ({q_cnt} ट्रांजैक्शन)।{tx_preview}"
-                spoken = f"{t_hi} कुल {int(q_amt)} रुपये खर्च हुए हैं।"
+                spoken = f"{t_hi}{scope_in_spoken} कुल {_format_currency(q_amt, sym)} खर्च हुए हैं।"
             chips = ["बचा हुआ बजट?", "UPI से कितना खर्च?", "इस महीने का कुल खर्च?"]
         elif lang_mode == "hinglish":
+            scope_in_spoken = f" {scope_spoken} par" if scope_spoken else ""
             if q_cnt == 0:
                 reply = f"{t_hg.capitalize()}{scope_str} koi kharch record nahi hua (**{sym}0.00**). 👍"
-                spoken = f"{t_hg} koi kharch nahi hua hai."
+                spoken = f"{t_hg}{scope_in_spoken} koi kharch nahi hua hai."
             else:
                 reply = f"{t_hg.capitalize()}{scope_str} total **{_format_currency(q_amt, sym)}** kharch huye ({q_cnt} transaction{'s' if q_cnt != 1 else ''}).{tx_preview}"
-                spoken = f"{t_hg} total {int(q_amt)} rupaye kharch huye hain."
+                spoken = f"{t_hg}{scope_in_spoken} total {_format_currency(q_amt, sym)} kharch huye hain."
             chips = ["Kal kitna gaya?", "UPI vs Cash spend?", "Bacha hua budget?"]
         else:
+            scope_in_spoken = f" on {scope_spoken}" if scope_spoken else ""
             if q_cnt == 0:
                 reply = f"No expenses recorded {t_en}{scope_str} (**{sym}0.00**). 👍"
-                spoken = f"Zero spent {t_en}."
+                spoken = f"No expenses were recorded {t_en}{scope_in_spoken}."
             else:
                 reply = f"You spent **{_format_currency(q_amt, sym)}** {t_en}{scope_str} across **{q_cnt}** transaction{'s' if q_cnt != 1 else ''}.{tx_preview}"
-                spoken = f"You spent {int(q_amt)} {t_en}."
+                spoken = f"You spent {_format_currency(q_amt, sym)} {t_en}{scope_in_spoken}."
             chips = ["Yesterday's spend?", "UPI vs Cash split?", "Remaining budget?"]
 
         return _reply(reply, spoken, chips)
@@ -2055,18 +2267,18 @@ def smart_conversational_engine(
         if lang_mode == "hi":
             return _reply(
                 f"इस महीने की कुल आय **{_format_currency(inc, sym)}**, खर्च **{_format_currency(cur_spend, sym)}** और शुद्ध बचत **{_format_currency(sav, sym)}** ({sr}%) है।",
-                f"इस महीने आय {int(inc)} और बचत {int(sav)} रुपये है।",
+                f"इस महीने आपकी आय {_format_currency(inc, sym)}, और शुद्ध बचत {_format_currency(sav, sym)} है।",
                 ["आज का खर्च?", "बजट स्टेटस?"],
             )
         if lang_mode == "hinglish":
             return _reply(
                 f"Is mahine aapki total income **{_format_currency(inc, sym)}**, kharch **{_format_currency(cur_spend, sym)}**, aur net savings **{_format_currency(sav, sym)}** ({sr}%) rahi hai.",
-                f"Is mahine income {int(inc)} aur net savings {int(sav)} rupaye hai.",
+                f"Is mahine aapki income {_format_currency(inc, sym)} aur net savings {_format_currency(sav, sym)} rahi hai.",
                 ["Aaj ka kharcha?", "Paisa kaise bachaye?"],
             )
         return _reply(
             f"This month's income is **{_format_currency(inc, sym)}** vs expenses of **{_format_currency(cur_spend, sym)}**, leaving net savings of **{_format_currency(sav, sym)}** ({sr}%).",
-            f"Income is {int(inc)} with net savings of {int(sav)}.",
+            f"Your monthly income is {_format_currency(inc, sym)}, with net savings of {_format_currency(sav, sym)}.",
             ["Today's spend?", "Top expense?"],
         )
 
@@ -2075,10 +2287,10 @@ def smart_conversational_engine(
         acc_lines = [f"• **{a['name']}**: **{_format_currency(a['current_balance'], sym)}**" for a in accounts]
         body = "\n".join(acc_lines) if acc_lines else "• No active accounts"
         if lang_mode == "hi":
-            return _reply(f"आपके खातों का लाइव बैलेंस (कुल **{_format_currency(total_assets, sym)}**):\n{body}", f"कुल बैलेंस {int(total_assets)} रुपये है।", ["आज का खर्च?", "बजट स्टेटस?"])
+            return _reply(f"आपके खातों का लाइव बैलेंस (कुल **{_format_currency(total_assets, sym)}**):\n{body}", f"आपके सभी खातों में कुल {_format_currency(total_assets, sym)} का बैलेंस है।", ["आज का खर्च?", "बजट स्टेटस?"])
         if lang_mode == "hinglish":
-            return _reply(f"Aapke accounts ka live balance (Total **{_format_currency(total_assets, sym)}**):\n{body}", f"Total balance {int(total_assets)} rupaye hai.", ["Aaj ka kharcha?", "Is mahine ka total?"])
-        return _reply(f"Your live account balances (Total **{_format_currency(total_assets, sym)}**):\n{body}", f"Total balance is {int(total_assets)}.", ["Today's spend?", "Monthly budget?"])
+            return _reply(f"Aapke accounts ka live balance (Total **{_format_currency(total_assets, sym)}**):\n{body}", f"Aapke sabhi accounts me kul {_format_currency(total_assets, sym)} ka balance hai.", ["Aaj ka kharcha?", "Is mahine ka total?"])
+        return _reply(f"Your live account balances (Total **{_format_currency(total_assets, sym)}**):\n{body}", f"Your total balance across all accounts is {_format_currency(total_assets, sym)}.", ["Today's spend?", "Monthly budget?"])
 
     # 10. TOP SPENDING / LARGEST EXPENSE
     if any(k in eff_tokens for k in ("top", "highest", "biggest", "largest", "zyada", "jyada", "sabse", "ज्यादा", "सबसे")):
@@ -2090,10 +2302,10 @@ def smart_conversational_engine(
             f" (Sabse bada single expense: **{_format_currency(lg['amount'], sym)}** on {lg['date']})" if lg else ""
         )
         if lang_mode == "hi":
-            return _reply(f"इस महीने सबसे ज़्यादा खर्च **{top_cat}** में **{_format_currency(top_cat_amt, sym)}** हुआ है।{lg_str}", f"सबसे ज़्यादा खर्च {top_cat} में {int(top_cat_amt)} रुपये हुआ है।", ["बचा हुआ बजट?", "पैसे कैसे बचाएं?"])
+            return _reply(f"इस महीने सबसे ज़्यादा खर्च **{top_cat}** में **{_format_currency(top_cat_amt, sym)}** हुआ है।{lg_str}", f"इस महीने सबसे ज़्यादा खर्च {top_cat} में {_format_currency(top_cat_amt, sym)} हुआ है।", ["बचा हुआ बजट?", "पैसे कैसे बचाएं?"])
         if lang_mode == "hinglish":
-            return _reply(f"Is mahine sabse zyada kharch **{top_cat}** me **{_format_currency(top_cat_amt, sym)}** hua hai.{lg_str}", f"Sabse zyada kharch {top_cat} me {int(top_cat_amt)} rupaye hua hai.", ["Bacha budget kitna?", "Paisa kaise bachaye?"])
-        return _reply(f"Your top spending category this month is **{top_cat}** at **{_format_currency(top_cat_amt, sym)}**.{lg_str}", f"Top category is {top_cat} with {int(top_cat_amt)}.", ["Remaining budget?", "UPI vs Cash split?"])
+            return _reply(f"Is mahine sabse zyada kharch **{top_cat}** me **{_format_currency(top_cat_amt, sym)}** hua hai.{lg_str}", f"Is mahine sabse zyada kharch {top_cat} me {_format_currency(top_cat_amt, sym)} hua hai.", ["Bacha budget kitna?", "Paisa kaise bachaye?"])
+        return _reply(f"Your top spending category this month is **{top_cat}** at **{_format_currency(top_cat_amt, sym)}**.{lg_str}", f"Your top spending category this month is {top_cat} at {_format_currency(top_cat_amt, sym)}.", ["Remaining budget?", "UPI vs Cash split?"])
 
     # 11. GOALS & UPCOMING BILLS
     if any(k in eff_tokens for k in ("goal", "goals", "lakshya", "लक्ष्य", "saving goal")):
@@ -2102,11 +2314,15 @@ def smart_conversational_engine(
             msg = "अभी कोई सक्रिय सेविंग्स गोल नहीं है।" if lang_mode == "hi" else ("Abhi koi active savings goal set nahi hai." if lang_mode == "hinglish" else "No active savings goals set right now.")
             return _reply(msg, msg, ["Account balances?", "Monthly budget?"])
         g_lines = [f"• **{g['title']}**: **{_format_currency(float(g['current_amount']), sym)}** / {_format_currency(float(g['target_amount']), sym)} ({g['progress_pct']}%)" for g in goals]
+        g0 = goals[0]
         if lang_mode == "hi":
-            return _reply("**आपके सेविंग्स गोल:**\n" + "\n".join(g_lines), f"आपके {len(goals)} सक्रिय सेविंग्स गोल चल रहे हैं।", ["खातों का बैलेंस?", "बजट स्टेटस?"])
+            sp_goal = f"आपके {len(goals)} सक्रिय सेविंग्स गोल चल रहे हैं। प्रमुख गोल {g0['title']} {g0['progress_pct']} प्रतिशत पूरा हो चुका है।"
+            return _reply("**आपके सेविंग्स गोल:**\n" + "\n".join(g_lines), sp_goal, ["खातों का बैलेंस?", "बजट स्टेटस?"])
         if lang_mode == "hinglish":
-            return _reply("**Aapke Savings Goals:**\n" + "\n".join(g_lines), f"Aapke {len(goals)} active savings goals chal rahe hain.", ["Balance kitna hai?", "Budget status?"])
-        return _reply("**Savings Goals:**\n" + "\n".join(g_lines), f"You have {len(goals)} active savings goals.", ["Account balances?", "Budget status?"])
+            sp_goal = f"Aapke {len(goals)} active savings goals chal rahe hain. Main goal {g0['title']} {g0['progress_pct']} percent complete ho chuka hai."
+            return _reply("**Aapke Savings Goals:**\n" + "\n".join(g_lines), sp_goal, ["Balance kitna hai?", "Budget status?"])
+        sp_goal = f"You have {len(goals)} active savings goals. Your top goal, {g0['title']}, is {g0['progress_pct']} percent funded."
+        return _reply("**Savings Goals:**\n" + "\n".join(g_lines), sp_goal, ["Account balances?", "Budget status?"])
 
     if any(k in eff_tokens for k in ("upcoming", "recurring", "dues", "pending", "bill", "bills", "बिल")):
         bills = context["upcoming_bills"]
@@ -2114,11 +2330,15 @@ def smart_conversational_engine(
             msg = "🎉 कोई आगामी रिकरिंग बिल पेंडिंग नहीं है!" if lang_mode == "hi" else ("🎉 Koi bhi upcoming recurring bill pending nahi hai!" if lang_mode == "hinglish" else "🎉 No upcoming recurring bills due right now.")
             return _reply(msg, msg, ["Today's spend?", "Budget status?"])
         b_lines = [f"• **{b['title']}**: **{_format_currency(float(b['amount']), sym)}** (Due: {b['next_due_date']})" for b in bills]
+        b0 = bills[0]
         if lang_mode == "hi":
-            return _reply("**आने वाले बिल:**\n" + "\n".join(b_lines), f"आपके {len(bills)} बिल आने वाले हैं।", ["खातों का बैलेंस?", "बचा हुआ बजट?"])
+            sp_bill = f"आपके {len(bills)} बिल आने वाले हैं। अगला बिल {b0['title']} का {_format_currency(float(b0['amount']), sym)} {b0['next_due_date']} को देय है।"
+            return _reply("**आने वाले बिल:**\n" + "\n".join(b_lines), sp_bill, ["खातों का बैलेंस?", "बचा हुआ बजट?"])
         if lang_mode == "hinglish":
-            return _reply("**Aane Wale Bills:**\n" + "\n".join(b_lines), f"Aapke {len(bills)} upcoming bills pending hain.", ["Balance kitna hai?", "Bacha hua budget?"])
-        return _reply("**Upcoming Bills:**\n" + "\n".join(b_lines), f"You have {len(bills)} upcoming bills.", ["Account balances?", "Remaining budget?"])
+            sp_bill = f"Aapke {len(bills)} upcoming bills pending hain. Agla bill {b0['title']} ka {_format_currency(float(b0['amount']), sym)} {b0['next_due_date']} ko due hai."
+            return _reply("**Aane Wale Bills:**\n" + "\n".join(b_lines), sp_bill, ["Balance kitna hai?", "Bacha hua budget?"])
+        sp_bill = f"You have {len(bills)} upcoming bills. Next due is {b0['title']} for {_format_currency(float(b0['amount']), sym)} on {b0['next_due_date']}."
+        return _reply("**Upcoming Bills:**\n" + "\n".join(b_lines), sp_bill, ["Account balances?", "Remaining budget?"])
 
     # 12. BUDGET & SAFE DAILY PACE
     if is_budget_only or any(k in eff_tokens for k in ("budget", "safe", "pace", "limit", "overrun", "बजट")):
@@ -2130,18 +2350,18 @@ def smart_conversational_engine(
         if lang_mode == "hi":
             return _reply(
                 f"मासिक बजट: **{_format_currency(budget, sym)}** | खर्च: **{_format_currency(cur_spend, sym)}** | बचा बजट: **{_format_currency(remaining, sym)}**\n🛡️ सेफ डेली लिमिट: **{_format_currency(safe_cap, sym)}/दिन** ({days_left} दिन बाकी){extra}",
-                f"आपका बचा बजट {int(remaining)} रुपये है और रोज का सेफ लिमिट {int(safe_cap)} रुपये है।",
+                f"आपका बचा हुआ बजट {_format_currency(remaining, sym)} है, और रोज़ की सेफ लिमिट {_format_currency(safe_cap, sym)} है।",
                 ["आज का खर्च?", "टॉप खर्च किसमें?"],
             )
         if lang_mode == "hinglish":
             return _reply(
                 f"Monthly Budget: **{_format_currency(budget, sym)}** | Spend: **{_format_currency(cur_spend, sym)}** | Remaining: **{_format_currency(remaining, sym)}**\n🛡️ Safe Daily Cap: **{_format_currency(safe_cap, sym)}/day** ({days_left} days left){extra}",
-                f"Bacha hua budget {int(remaining)} rupaye hai aur daily safe limit {int(safe_cap)} rupaye hai.",
+                f"Aapke budget me {_format_currency(remaining, sym)} bacha hai, aur roz ki safe daily limit {_format_currency(safe_cap, sym)} hai.",
                 ["Aaj ka kharcha?", "Top expense?"],
             )
         return _reply(
             f"Monthly Budget: **{_format_currency(budget, sym)}** | Spent: **{_format_currency(cur_spend, sym)}** | Remaining: **{_format_currency(remaining, sym)}**\n🛡️ Safe Daily Cap: **{_format_currency(safe_cap, sym)}/day** ({days_left} days left){extra}",
-            f"You have {int(remaining)} remaining in your budget with a safe daily pace of {int(safe_cap)}.",
+            f"You have {_format_currency(remaining, sym)} remaining in your budget, with a safe daily pace of {_format_currency(safe_cap, sym)}.",
             ["Today's spend?", "Top expense?"],
         )
 
@@ -2157,10 +2377,10 @@ def smart_conversational_engine(
 
         tip_line = f"Sabse bada kharch **{top_cat}** (**{_format_currency(top_cat_amt, sym)}**) me 15% kam karne se **{_format_currency(round(top_cat_amt * 0.15, 2), sym)}** seedha bachega." if top_cat_amt > 0 else "Discretionary spending par daily limit lagakar rakhein."
         if lang_mode == "hi":
-            return _reply(f"💡 **बचत बढ़ाने के प्रैक्टिकल तरीके:**\n• 50/30/20 नियम (50% जरूरतें, 30% शौक, 20% बचत) अपनाएं।\n• रोज़ **{_format_currency(safe_cap, sym)}/दिन** के अंदर रहें।\n• {tip_line}", f"सेफ डेली लिमिट {int(safe_cap)} रुपये के अंदर रहें।", ["बजट स्टेटस?", "टॉप खर्च किसमें?"])
+            return _reply(f"💡 **बचत बढ़ाने के प्रैक्टिकल तरीके:**\n• 50/30/20 नियम (50% जरूरतें, 30% शौक, 20% बचत) अपनाएं।\n• रोज़ **{_format_currency(safe_cap, sym)}/दिन** के अंदर रहें।\n• {tip_line}", f"बचत बढ़ाने के लिए रोज़ {_format_currency(safe_cap, sym)} के अंदर खर्च रखें।", ["बजट स्टेटस?", "टॉप खर्च किसमें?"])
         if lang_mode == "hinglish":
-            return _reply(f"💡 **Bachat badhane ke smart steps:**\n• 50/30/20 rule follow karein (50% needs, 30% wants, 20% savings).\n• Roz ka kharch **{_format_currency(safe_cap, sym)}/day** ke andar rakhein.\n• {tip_line}", f"Roz {int(safe_cap)} rupaye ke andar kharch rakhein aur top category trim karein.", ["Budget status?", "Top expense?"])
-        return _reply(f"💡 **Practical Ways to Save More:**\n• Follow 50/30/20 (50% Needs, 30% Wants, 20% Savings).\n• Stay under **{_format_currency(safe_cap, sym)}/day**.\n• Trimming 15% from **{top_cat}** saves **{_format_currency(round(top_cat_amt * 0.15, 2), sym)}**.", f"Stay under {int(safe_cap)} per day and trim your top expense.", ["Monthly budget?", "Recent transactions?"])
+            return _reply(f"💡 **Bachat badhane ke smart steps:**\n• 50/30/20 rule follow karein (50% needs, 30% wants, 20% savings).\n• Roz ka kharch **{_format_currency(safe_cap, sym)}/day** ke andar rakhein.\n• {tip_line}", f"Roz {_format_currency(safe_cap, sym)} ke andar kharch rakhein aur apni top category thodi kam karein.", ["Budget status?", "Top expense?"])
+        return _reply(f"💡 **Practical Ways to Save More:**\n• Follow 50/30/20 (50% Needs, 30% Wants, 20% Savings).\n• Stay under **{_format_currency(safe_cap, sym)}/day**.\n• Trimming 15% from **{top_cat}** saves **{_format_currency(round(top_cat_amt * 0.15, 2), sym)}**.", f"Try staying under {_format_currency(safe_cap, sym)} per day and trimming your top expense.", ["Monthly budget?", "Recent transactions?"])
 
     # 14. NOTE / MERCHANT KEYWORD SEARCH IN LEDGER
     # Search user's actual transaction notes for non-stopword terms (e.g. "bhujiya", "uber", "medicine")
@@ -2188,10 +2408,10 @@ def smart_conversational_engine(
                         for tx in matched_mem[:4]
                     )
                     if lang_mode == "hi":
-                        return _reply(f"**'{term}'** से जुड़े {len(matched_mem)} ट्रांजैक्शन मिले (कुल **{_format_currency(tot_mem, sym)}**):\n{items}", f"{term} पर कुल {int(tot_mem)} रुपये मिले।", ["आज का खर्च?", "हालिया ट्रांजैक्शन?"])
+                        return _reply(f"**'{term}'** से जुड़े {len(matched_mem)} ट्रांजैक्शन मिले (कुल **{_format_currency(tot_mem, sym)}**):\n{items}", f"{term} पर कुल {_format_currency(tot_mem, sym)} खर्च मिले हैं।", ["आज का खर्च?", "हालिया ट्रांजैक्शन?"])
                     if lang_mode == "hinglish":
-                        return _reply(f"**'{term}'** ke {len(matched_mem)} transaction mile (Total **{_format_currency(tot_mem, sym)}**):\n{items}", f"{term} par total {int(tot_mem)} rupaye mile.", ["Aaj ka kharcha?", "Recent transactions?"])
-                    return _reply(f"Found **{len(matched_mem)}** matching transaction(s) for **'{term}'** totaling **{_format_currency(tot_mem, sym)}**:\n{items}", f"Found {len(matched_mem)} matching transactions totaling {int(tot_mem)}.", ["Today's spend?", "Budget status?"])
+                        return _reply(f"**'{term}'** ke {len(matched_mem)} transaction mile (Total **{_format_currency(tot_mem, sym)}**):\n{items}", f"{term} par kul {_format_currency(tot_mem, sym)} ka hisaab mila hai.", ["Aaj ka kharcha?", "Recent transactions?"])
+                    return _reply(f"Found **{len(matched_mem)}** matching transaction(s) for **'{term}'** totaling **{_format_currency(tot_mem, sym)}**:\n{items}", f"Found {len(matched_mem)} matching transactions totaling {_format_currency(tot_mem, sym)}.", ["Today's spend?", "Budget status?"])
         else:
             for term in content_terms[:2]:
                 note_res = _query_ledger_dynamic(user_id, tx_type=None, search_term=term)
@@ -2201,10 +2421,10 @@ def smart_conversational_engine(
                         for tx in note_res["transactions"][:4]
                     )
                     if lang_mode == "hi":
-                        return _reply(f"**'{term}'** से जुड़े {note_res['count']} ट्रांजैक्शन मिले (कुल **{_format_currency(note_res['total'], sym)}**):\n{items}", f"{term} पर कुल {int(note_res['total'])} रुपये मिले।", ["आज का खर्च?", "हालिया ट्रांजैक्शन?"])
+                        return _reply(f"**'{term}'** से जुड़े {note_res['count']} ट्रांजैक्शन मिले (कुल **{_format_currency(note_res['total'], sym)}**):\n{items}", f"{term} पर कुल {_format_currency(note_res['total'], sym)} खर्च मिले हैं।", ["आज का खर्च?", "हालिया ट्रांजैक्शन?"])
                     if lang_mode == "hinglish":
-                        return _reply(f"**'{term}'** ke {note_res['count']} transaction mile (Total **{_format_currency(note_res['total'], sym)}**):\n{items}", f"{term} par total {int(note_res['total'])} rupaye mile.", ["Aaj ka kharcha?", "Recent transactions?"])
-                    return _reply(f"Found **{note_res['count']}** matching transaction(s) for **'{term}'** totaling **{_format_currency(note_res['total'], sym)}**:\n{items}", f"Found {note_res['count']} matching transactions totaling {int(note_res['total'])}.", ["Today's spend?", "Budget status?"])
+                        return _reply(f"**'{term}'** ke {note_res['count']} transaction mile (Total **{_format_currency(note_res['total'], sym)}**):\n{items}", f"{term} par kul {_format_currency(note_res['total'], sym)} ka hisaab mila hai.", ["Aaj ka kharcha?", "Recent transactions?"])
+                    return _reply(f"Found **{note_res['count']}** matching transaction(s) for **'{term}'** totaling **{_format_currency(note_res['total'], sym)}**:\n{items}", f"Found {note_res['count']} matching transactions totaling {_format_currency(note_res['total'], sym)}.", ["Today's spend?", "Budget status?"])
 
     if not allow_generic_fallback:
         return None

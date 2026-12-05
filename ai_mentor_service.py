@@ -887,7 +887,11 @@ def _detect_language_mode(user_prompt: str, history: Optional[List[Dict[str, str
         "sabse", "zyada", "jyada", "kam", "dekho", "dikhao", "likh", "daal", "jod",
         "abhi", "ab", "tak", "se", "pe", "mein", "me", "aur", "par", "kiraya", "khana",
         "dawa", "dawai", "bijli", "chai", "sabzi", "doodh", "gadi", "padhai", "udhar",
-        "kholo", "khol", "set", "karein", "karenge", "bhejo", "sahi", "galat"
+        "kholo", "khol", "set", "karein", "karenge", "bhejo", "sahi", "galat",
+        "tumhara", "tumhari", "tumhare", "aapka", "aapki", "aapke", "tera", "teri", "tere",
+        "naam", "apna", "apni", "apne", "kisne", "banaya", "rehte", "rahte", "hoon", "hu",
+        "aajkal", "badhiya", "badiya", "mast", "shabash", "acche", "achhe", "chal", "raha",
+        "rahe", "rahi", "sunao", "bolo", "bol", "suno", "ji", "samajh", "samjhao", "alvida"
     }
     # Require explicit Hinglish markers (note 'me', 'set' can be English words too -> keep 'set' out and check 'me' only alongside another marker or Hindi context!)
     strict_hinglish = hinglish_markers - {"me", "set", "par", "kar", "hum", "ha"}
@@ -896,7 +900,7 @@ def _detect_language_mode(user_prompt: str, history: Optional[List[Dict[str, str
 
     # Multi-word safe Hinglish phrases even with short particles
     low = txt.lower()
-    if any(p in low for p in ["kitna ", "kya hai", "kaise ", "batao", "kharch", "paisa", "aaj ", "kal "]):
+    if any(p in low for p in ["kitna ", "kya hai", "kaise ", "batao", "kharch", "paisa", "aaj ", "kal ", "naam ", "tumhara ", "aapka "]):
         return "hinglish"
 
     # Follow-up short prompt inheritance
@@ -944,39 +948,126 @@ def _clean_llm_json(raw_text: str) -> Optional[Dict[str, Any]]:
     return {"reply": s}
 
 
-def _is_casual_chat_prompt(prompt: str) -> bool:
-    """Identifies pure social greetings / small talk so Finly responds in sub-second ChatGPT style."""
+def _classify_social_intent(prompt: str) -> Optional[str]:
+    """
+    Classifies everyday friendly & social intents uniformly across English, Hinglish, and Hindi
+    so Finly answers greetings, name/identity questions, creator Q&A, compliments, and farewells
+    on the very first try without colliding with financial ledger queries.
+    """
     low = (prompt or "").strip().lower()
     if not low:
-        return True
-    tokens = set(re.findall(r"[a-z0-9]+", low))
-    vocative_words = {"finly", "ai", "bot", "assistant", "friend", "bro", "bhai", "yaar", "dost", "sir", "madam", "ji", "please", "pls", "dear"}
-    core_tokens = tokens - vocative_words
-    greeting_words = {"hi", "hello", "hey", "hii", "hlo", "helo", "namaste", "namaskar", "pranam", "sup", "yo", "hola", "hiii", "greetings", "aajkal"}
-    thank_words = {"thanks", "thank", "thankyou", "ty", "shukriya", "dhanyawad", "ok", "okay", "cool", "nice", "great", "awesome", "badhiya", "badiya", "bye", "alvida"}
-    greeting_phrases = (
-        "good morning", "good afternoon", "good evening", "good night",
-        "kaise ho", "kaise hain", "kya haal", "kya chal raha", "aur batao",
-        "how are you", "how r u", "whats up", "what's up", "how is it going",
-        "who are you", "what is your name", "tum kaun ho", "kya kar sakte ho",
-        "नमस्ते", "प्रणाम", "कैसे हो", "क्या हाल", "शुक्रिया", "धन्यवाद", "तुम कौन हो"
+        return "empty"
+
+    tokens_list = re.findall(r"[a-z0-9\u0900-\u097F]+", low)
+    if len(tokens_list) > 9:
+        return None
+
+    tokens = set(tokens_list)
+    date_phrases = (
+        "aaj ka date", "aaj ki date", "aaj kya date", "today date", "todays date", "today's date",
+        "what is the date", "what date is it", "aaj kaun sa din", "aaj ka din", "आज की तारीख", "आज क्या तारीख",
     )
+    if any(p in low for p in date_phrases):
+        return "date_time"
+
     ascii_finance_tokens = {
         "spend", "spent", "expense", "expenses", "kharch", "kharcha", "kharche",
         "budget", "limit", "save", "saving", "savings", "income", "salary",
-        "balance", "bank", "upi", "cash", "card", "cards", "afford", "buy",
-        "kharid", "khareed", "transaction", "transactions", "history", "bill", "bills",
-        "goal", "goals", "emi", "loan", "food", "petrol", "aaj", "kal", "parso",
-        "today", "yesterday", "week", "month", "hafta", "hafte", "mahina", "mahine",
-        "rupay", "rupaye", "kitna", "kitni", "kitne", "add", "record", "log",
-        "daal", "likh", "sip", "mutual", "cibil", "credit", "debit"
+        "balance", "bank", "upi", "cash", "card", "cards", "account", "accounts",
+        "category", "categories", "afford", "buy", "kharid", "khareed",
+        "transaction", "transactions", "history", "bill", "bills", "goal", "goals",
+        "emi", "loan", "food", "petrol", "aaj", "kal", "parso", "today",
+        "yesterday", "week", "month", "hafta", "hafte", "mahina", "mahine",
+        "rupay", "rupaye", "paisa", "paise", "kitna", "kitni", "kitne",
+        "add", "record", "log", "daal", "likh", "jod", "sip", "mutual", "cibil", "credit", "debit",
     }
-    dev_finance_triggers = ("खर्च", "बजट", "बचत", "आज", "कल", "बिल", "लक्ष्य", "ट्रांजैक्शन")
+    dev_finance_triggers = ("खर्च", "बजट", "बचत", "आज", "कल", "बिल", "लक्ष्य", "ट्रांजैक्शन", "बैलेंस", "खाता", "खाते", "आमदनी")
     if (tokens & ascii_finance_tokens) or any(d in low for d in dev_finance_triggers):
-        return False
-    if (bool(core_tokens) and (core_tokens <= greeting_words or core_tokens <= thank_words)) or any(p in low for p in greeting_phrases):
-        return len(tokens) <= 8
-    return False
+        return None
+
+    vocative_words = {
+        "finly", "ai", "bot", "assistant", "friend", "bro", "bhai", "bhaiya", "yaar",
+        "dost", "sir", "madam", "ji", "please", "pls", "dear", "जी", "भाई", "दोस्त",
+    }
+    core_tokens = tokens - vocative_words
+
+    user_name_phrases = (
+        "mera naam kya", "mera name kya", "what is my name", "whats my name", "what's my name",
+        "who am i", "main kaun hu", "main kaun hoon", "mai kaun hu", "do you know my name",
+        "मेरा नाम क्या", "मैं कौन हूँ", "मेरा नाम",
+    )
+    if any(p in low for p in user_name_phrases):
+        return "user_identity"
+
+    bot_name_phrases = (
+        "tumhara naam", "tumhara name", "aapka naam", "aapka name", "tera naam", "tera name",
+        "apna naam", "naam kya hai", "naam batao", "naam btao", "naam bataiye",
+        "what is your name", "whats your name", "what's your name", "tell me your name",
+        "may i know your name", "who are you", "who r u", "what are you", "introduce yourself",
+        "tum kaun ho", "aap kaun", "tum kaun", "kaun ho tum", "what can you do", "kya kar sakte ho",
+        "तुम्हारा नाम", "आपका नाम", "तेरा नाम", "अपना नाम", "नाम क्या है", "नाम बताओ",
+        "तुम कौन हो", "आप कौन", "क्या कर सकते हो",
+    )
+    if any(p in low for p in bot_name_phrases) or (core_tokens and core_tokens <= {"name", "naam", "names", "नाम", "help"}):
+        return "bot_identity"
+
+    creator_phrases = (
+        "kisne banaya", "kisne bnaya", "who made you", "who created you", "who built you",
+        "kaha se ho", "kahan se ho", "kaha rehte", "kahan rehte", "where do you live", "where are you from",
+        "are you human", "are you real", "are you ai", "are you a bot", "are you a girl", "tum ladki ho",
+        "insaan ho ya", "तुम्हें किसने बनाया", "किसने बनाया", "कहाँ से हो", "कहाँ रहते हो",
+    )
+    if any(p in low for p in creator_phrases):
+        return "creator_origin"
+
+    farewell_words = {"bye", "goodbye", "alvida", "tata", "gn", "अलविदा", "बाए"}
+    farewell_phrases = ("good bye", "good night", "see you", "phir milte", "fir milte", "शुभ रात्रि", "बाए बाए")
+    if (core_tokens and core_tokens <= farewell_words) or any(p in low for p in farewell_phrases):
+        return "farewell"
+
+    compliment_phrases = (
+        "shabash", "good job", "well done", "nice answer", "love you", "you are awesome",
+        "you are great", "you are smart", "you are the best", "bahut badhiya", "bahut acche",
+        "bahut achhe", "mast ho", "kya baat hai", "maza aa gaya", "बहुत बढ़िया", "शाबाश",
+    )
+    if any(p in low for p in compliment_phrases):
+        return "compliment"
+
+    thank_words = {
+        "thanks", "thank", "thankyou", "ty", "shukriya", "dhanyawad", "welcome",
+        "ok", "okay", "cool", "nice", "great", "awesome", "badhiya", "badiya", "mast",
+        "शुक्रिया", "धन्यवाद", "ठीक", "बढ़िया",
+    }
+    if (core_tokens and core_tokens <= thank_words and len(tokens_list) <= 5) or any(w in low for w in ("thank you", "धन्यवाद", "शुक्रिया")):
+        return "thanks"
+
+    joke_phrases = (
+        "joke", "funny", "chutkula", "hasao", "bore ho raha", "bore ho rha", "bored",
+        "मज़ाक", "चुटकुला", "बोर",
+    )
+    if any(p in low for p in joke_phrases):
+        return "joke"
+
+    greeting_words = {
+        "hi", "hello", "hey", "hii", "hlo", "helo", "namaste", "namaskar", "pranam",
+        "sup", "yo", "hola", "hiii", "greetings", "aajkal", "gm", "नमस्ते", "प्रणाम", "हेलो",
+    }
+    greeting_phrases = (
+        "good morning", "good afternoon", "good evening",
+        "kaise ho", "kaise hain", "kaisa hai", "kya haal", "kya chal raha", "kya kar rahe ho", "kya kar rahi ho",
+        "aur batao", "sab theek", "sab badhiya", "ram ram", "radhe radhe", "sat sri akal", "assalamualaikum", "jai hind",
+        "how are you", "how r u", "whats up", "what's up", "how is it going", "how's it going",
+        "कैसे हो", "कैसे हैं", "क्या हाल", "क्या चल रहा", "क्या कर रहे हो", "सुप्रभात",
+    )
+    if (core_tokens and core_tokens <= greeting_words) or any(p in low for p in greeting_phrases):
+        return "greeting"
+
+    return None
+
+
+def _is_casual_chat_prompt(prompt: str) -> bool:
+    """Identifies pure social greetings / identity / small talk so Finly responds in sub-second ChatGPT style."""
+    return _classify_social_intent(prompt) is not None
 
 
 def _build_llm_system_prompt(
@@ -994,9 +1085,10 @@ def _build_llm_system_prompt(
 
     if casual_mode:
         return (
-            f"You are Finly — a warm, friendly ChatGPT-style personal finance companion inside Expense Tracker Pro.\n"
-            f"User first name: {context['user_name']}. Currency: {context['currency']}.\n"
-            "Respond in 1-2 warm conversational sentences. Output ONLY your direct final reply (no JSON, no thinking trace).\n"
+            f"You are Finly — a warm, friendly Indian personal finance companion inside Expense Tracker Pro.\n"
+            f"User first name: {context['user_name']}. Today's date: {context['date_today']}. Currency: {context['currency']}.\n"
+            "Answer the user's friendly or personal question directly and naturally first (like a warm friend), then optionally offer quick finance help.\n"
+            "Output ONLY your direct final reply in 1-3 warm conversational sentences (no JSON, no thinking trace).\n"
             f"Language rule: {lang_rule}"
         )
 
@@ -1301,6 +1393,10 @@ _HINGLISH_TO_DEV_MAP = {
     "toh": "तो", "bhi": "भी", "nahi": "नहीं", "nhi": "नहीं", "haan": "हाँ", "ha": "हाँ", "na": "ना",
     "ye": "यह", "yeh": "यह", "woh": "वो", "wo": "वो", "iske": "इसके", "iska": "इसका", "uski": "उसकी",
     "ek": "एक", "teen": "तीन", "char": "चार", "paanch": "पांच",
+    "naam": "नाम", "banaya": "बनाया", "rehti": "रहती", "hamesha": "हमेशा", "accha": "अच्छा", "achha": "अच्छा",
+    "milte": "मिलते", "laga": "लगा", "lagta": "लगता", "aasaan": "आसान", "suno": "सुनो",
+    "bola": "बोला", "boli": "बोली", "subah": "सुबह", "shaam": "शाम", "raat": "रात", "baat": "बात",
+    "ekdam": "एकदम", "waise": "वैसे", "samajh": "समझ", "jaati": "जाती", "wahin": "वहीं", "phir": "फिर",
 }
 _HINGLISH_WORD_RE = re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(_HINGLISH_TO_DEV_MAP, key=len, reverse=True)) + r")\b", re.IGNORECASE)
 
@@ -1752,20 +1848,21 @@ def call_gemini_api(context: Dict[str, Any], user_prompt: str, history: Optional
 
 
 def _extract_time_window(user_q: str, today: date) -> Tuple[Optional[str], Optional[str], Optional[str]]:
-    """Parses natural English/Hinglish/Hindi date references into (start_date, end_date, label)."""
+    """Parses natural English/Hinglish/Hindi date references using whole-word boundaries."""
     low = user_q.lower()
-    if any(w in low for w in ("parso", "day before yesterday")):
+    toks = set(re.findall(r"[a-z0-9]+", low))
+    if "parso" in toks or "day before yesterday" in low:
         d = (today - timedelta(days=2)).strftime("%Y-%m-%d")
         return d, d, "parso"
-    if any(k in low for k in ("aaj", "today", "आज")):
+    if ("aaj" in toks or "today" in toks or "आज" in low) and "aajkal" not in toks:
         d = today.strftime("%Y-%m-%d")
         return d, d, "today"
-    if any(k in low for k in ("kal", "yesterday", "कल")):
+    if ("kal" in toks or "yesterday" in toks or "कल" in low) and "aajkal" not in toks:
         d = (today - timedelta(days=1)).strftime("%Y-%m-%d")
         return d, d, "yesterday"
     if any(p in low for p in ("last 7 days", "past 7 days", "pichle 7 din", "पिछले 7 दिन", "7 din", "7 days")):
         return (today - timedelta(days=6)).strftime("%Y-%m-%d"), today.strftime("%Y-%m-%d"), "last_7d"
-    if any(p in low for p in ("this week", "is hafte", "week", "hafta", "hafte", "सप्ताह", "हफ्ते")):
+    if any(p in low for p in ("this week", "is hafte", "सप्ताह", "हफ्ते")) or bool(toks & {"week", "weekly", "hafta", "hafte"}):
         ws = (today - timedelta(days=today.weekday())).strftime("%Y-%m-%d")
         return ws, today.strftime("%Y-%m-%d"), "this_week"
     if any(p in low for p in ("last month", "previous month", "pichle mahine", "pichla mahina", "पिछले महीने")):
@@ -1775,7 +1872,7 @@ def _extract_time_window(user_q: str, today: date) -> Tuple[Optional[str], Optio
         return f"{y:04d}-{m:02d}-01", f"{y:04d}-{m:02d}-{last_day:02d}", "last_month"
     if any(p in low for p in ("all time", "all-time", "overall", "ab tak", "kul milakar", "now till", "poora", "अब तक")):
         return None, None, "all_time"
-    if any(p in low for p in ("this month", "is mahine", "iss mahine", "current month", "month", "mahine", "महीने")):
+    if any(p in low for p in ("this month", "is mahine", "iss mahine", "current month", "महीने")) or bool(toks & {"month", "monthly", "mahine", "mahina"}):
         return f"{today.year:04d}-{today.month:02d}-01", today.strftime("%Y-%m-%d"), "this_month"
 
     # Specific ISO date YYYY-MM-DD
@@ -1906,7 +2003,7 @@ def smart_conversational_engine(
 
     raw_q = (user_prompt or "").strip()
     low = raw_q.lower()
-    tokens = set(re.findall(r"[a-z0-9]+", low))
+    tokens = set(re.findall(r"[a-z0-9\u0900-\u097F]+", low))
     wants_detail = any(k in low for k in ("detail", "details", "breakdown", "list", "full", "all", "sab", "kya kya", "explain", "विस्तार", "सूची"))
 
     carryover = _infer_followup_carryover(raw_q, history, today)
@@ -1931,7 +2028,7 @@ def smart_conversational_engine(
             time_start, time_end, time_label = prev_t_start, prev_t_end, prev_t_label
 
     eff_low = effective_q.lower()
-    eff_tokens = set(re.findall(r"[a-z0-9]+", eff_low))
+    eff_tokens = set(re.findall(r"[a-z0-9\u0900-\u097F]+", eff_low))
 
     def _reply(text: str, spoken: str, chips: List[str], badge=None, action=None) -> Dict[str, Any]:
         return {
@@ -1952,11 +2049,12 @@ def smart_conversational_engine(
             },
         }
 
-    # 1. EMPTY PROMPT
-    if not raw_q:
+    # 1 & 2. EMPTY PROMPT + UNIFIED FRIENDLY SOCIAL / IDENTITY / SMALL TALK HANDLER
+    social_intent = _classify_social_intent(raw_q)
+    if social_intent == "empty":
         if lang_mode == "hi":
             return _reply(
-                f"नमस्ते {user_name}! बताइए आज मैं आपके पैसों या खर्च में क्या मदद कर सकता हूँ?",
+                f"नमस्ते {user_name}! बताइए आज मैं आपके पैसों या खर्च में क्या मदद कर सकती हूँ?",
                 f"नमस्ते {user_name}! बताइए आज मैं क्या मदद करूं?",
                 ["आज कितना खर्च हुआ?", "बचा हुआ बजट?", "UPI पे कितना गया?"],
             )
@@ -1972,66 +2070,140 @@ def smart_conversational_engine(
             ["Today's spend?", "Budget remaining?", "Recent transactions?"],
         )
 
-    # 2. PURE SOCIAL GREETINGS & SMALL TALK (ChatGPT-natural short replies!)
-    vocative_words = {"finly", "ai", "bot", "assistant", "friend", "bro", "bhai", "yaar", "dost", "sir", "madam", "ji", "please", "pls", "dear"}
-    core_tokens = tokens - vocative_words
-    greeting_words = {"hi", "hello", "hey", "hii", "hlo", "helo", "namaste", "namaskar", "pranam", "sup", "yo", "hola", "hiii", "greetings"}
-    greeting_phrases = (
-        "good morning", "good afternoon", "good evening", "good night",
-        "kaise ho", "kaise hain", "kya haal", "kya chal raha", "aur batao",
-        "how are you", "how r u", "whats up", "what's up", "how is it going",
-        "नमस्ते", "प्रणाम", "कैसे हो", "क्या हाल"
-    )
-    thank_words = {"thanks", "thank", "thankyou", "ty", "shukriya", "dhanyawad", "welcome", "ok", "okay", "cool", "nice", "great", "awesome", "badhiya", "badiya", "bye", "alvida", "शुक्रिया", "धन्यवाद", "ठीक"}
-    identity_phrases = ("who are you", "what can you do", "tum kaun ho", "kya kar sakte ho", "तुम कौन हो", "क्या कर सकते हो", "help")
+    if social_intent == "bot_identity":
+        if lang_mode == "hi":
+            return _reply(
+                f"मेरा नाम **Finly** है {user_name}! 😊 मैं आपकी स्मार्ट पर्सनल फाइनेंस साथी हूँ — आप मुझसे आज या इस महीने का खर्च, UPI vs Cash हिसाब, बजट स्टेटस और बचत के बारे में कुछ भी पूछ सकते हैं, या नया खर्च भी जुड़वा सकते हैं।",
+                f"मेरा नाम Finly है {user_name}! मैं आपकी स्मार्ट पर्सनल फाइनेंस साथी हूँ, आप मुझसे अपने खर्च और बजट के बारे में कुछ भी पूछ सकते हैं।",
+                ["आज कितना खर्च हुआ?", "बचा हुआ बजट?", "हालिया ट्रांजैक्शन?"],
+            )
+        if lang_mode == "hinglish":
+            return _reply(
+                f"Mera naam **Finly** hai {user_name}! 😊 Main aapki smart finance companion hu — aap mujhse aaj ya is mahine ka kharch, UPI vs Cash spend, budget status aur bachat ke baare me kuch bhi puch sakte ho, ya direct naya expense add karwa sakte ho!",
+                f"Mera naam Finly hai {user_name}! Main aapki smart finance companion hu, aap mujhse apne kharch aur budget ke baare me kuch bhi puch sakte ho.",
+                ["Aaj ka kharcha?", "UPI se kitna gaya?", "50 chai add kar do"],
+            )
+        return _reply(
+            f"My name is **Finly**, {user_name}! 😊 I'm your smart personal finance companion — ask me about today's or this month's spending, UPI vs Cash breakdown, budgets, or ask me to log a new expense anytime!",
+            f"My name is Finly, {user_name}! I'm your smart personal finance companion, and you can ask me about your spending or budgets anytime.",
+            ["How much spent today?", "UPI vs Cash spend?", "Budget remaining?"],
+        )
 
-    is_pure_greeting = (
-        (bool(core_tokens) and core_tokens <= greeting_words)
-        or any(p in low for p in greeting_phrases)
-    ) and len(tokens) <= 6 and not time_label and not any(entities.values())
-    if is_pure_greeting:
+    if social_intent == "user_identity":
+        if lang_mode == "hi":
+            return _reply(
+                f"आपका नाम **{user_name}** है! 😊 बताइए आज मैं आपके पैसों या खर्च में क्या मदद करूँ?",
+                f"आपका नाम {user_name} है! बताइए आज मैं क्या मदद करूं?",
+                ["आज का खर्च?", "खातों का बैलेंस?"],
+            )
+        if lang_mode == "hinglish":
+            return _reply(
+                f"Aapka naam **{user_name}** hai! 😊 Batao aaj aapke kharch ya budget me kya check karna hai?",
+                f"Aapka naam {user_name} hai! Batao aaj kya check karna hai?",
+                ["Aaj ka kharcha?", "Balance kitna hai?"],
+            )
+        return _reply(
+            f"Your name is **{user_name}**! 😊 What would you like to check in your finances today?",
+            f"Your name is {user_name}! What would you like to check today?",
+            ["Today's spend?", "Account balances?"],
+        )
+
+    if social_intent == "creator_origin":
+        if lang_mode == "hi":
+            return _reply(
+                f"मैं **Finly** हूँ — Expense Tracker Pro की स्मार्ट AI फाइनेंस असिस्टेंट! मुझे इसलिए बनाया गया है ताकि आप अपने खर्च, बचत और बजट को एक दोस्त की तरह आसानी से संभाल सकें। 😊",
+                "मैं Finly हूँ, Expense Tracker Pro की स्मार्ट फाइनेंस साथी! मुझे आपके खर्च और बजट को आसान बनाने के लिए बनाया गया है।",
+                ["आज कितना खर्च हुआ?", "बचा हुआ बजट?"],
+            )
+        if lang_mode == "hinglish":
+            return _reply(
+                f"Main **Finly** hu — Expense Tracker Pro ki smart AI finance friend! Mujhe aapke daily kharch, UPI spend aur savings ko bilkul easy banane ke liye banaya gaya hai, aur main yahin aapke app me rehti hu. 😊",
+                "Main Finly hu, Expense Tracker Pro ki smart AI friend! Mujhe aapke kharch aur budget ko bilkul aasaan banane ke liye banaya gaya hai.",
+                ["Aaj ka kharcha?", "Bacha hua budget?"],
+            )
+        return _reply(
+            f"I'm **Finly**, your AI finance companion built right inside Expense Tracker Pro! I live here to help you track spending, protect your budget, and make smarter money moves. 😊",
+            "I'm Finly, built right inside Expense Tracker Pro to make tracking your money effortless!",
+            ["Today's spend?", "Budget remaining?"],
+        )
+
+    if social_intent == "date_time":
+        sp_dt = today.strftime("%Y-%m-%d")
+        if lang_mode == "hi":
+            return _reply(
+                f"आज की तारीख **{sp_dt}** है, और इस महीने में अभी **{days_left}** दिन बाकी हैं। 📅",
+                f"आज की तारीख {sp_dt} है, और इस महीने में {days_left} दिन बाकी हैं।",
+                ["आज कितना खर्च हुआ?", "इस महीने का बजट?"],
+            )
+        if lang_mode == "hinglish":
+            return _reply(
+                f"Aaj ki date **{sp_dt}** hai, aur is mahine me abhi **{days_left}** din baaki hain. 📅",
+                f"Aaj ki date {sp_dt} hai, aur is mahine me {days_left} din baaki hain.",
+                ["Aaj ka kharcha?", "Monthly budget?"],
+            )
+        return _reply(
+            f"Today's date is **{sp_dt}**, with **{days_left}** days remaining in this month. 📅",
+            f"Today's date is {sp_dt}, with {days_left} days left in this month.",
+            ["Today's spend?", "Monthly budget?"],
+        )
+
+    if social_intent == "farewell":
+        if lang_mode == "hi":
+            return _reply(f"अलविदा {user_name}! अपना ध्यान रखिएगा, जब भी हिसाब देखना हो मैं यहीं हूँ। 👋", f"अलविदा {user_name}! अपना ध्यान रखिएगा।", ["आज का खर्च?", "बजट स्टेटस?"])
+        if lang_mode == "hinglish":
+            return _reply(f"Bye {user_name}! Take care, jab bhi koi kharch ya budget check karna ho main yahin hu. 👋", f"Bye {user_name}! Take care, milte hain phir!", ["Aaj ka kharcha?", "Balance kitna hai?"])
+        return _reply(f"Bye {user_name}! Take care — I'm right here whenever you want to check your finances. 👋", f"Bye {user_name}! Take care, talk soon!", ["Today's spend?", "Account balances?"])
+
+    if social_intent == "compliment":
+        if lang_mode == "hi":
+            return _reply(f"बहुत-बहुत शुक्रिया {user_name}! 😊 आपकी मदद करके मुझे बहुत खुशी होती है। बताइए अब क्या देखना है?", f"बहुत शुक्रिया {user_name}! बताइए अब मैं क्या मदद करूं?", ["आज का खर्च?", "बचा हुआ बजट?"])
+        if lang_mode == "hinglish":
+            return _reply(f"Aww thank you {user_name}! 😊 Aapki help karke hamesha accha lagta hai. Batao aage kya check karein?", f"Thank you {user_name}! Aapki help karke accha laga. Batao aage kya dekhein?", ["Aaj ka kharcha?", "Top category?"])
+        return _reply(f"Thank you so much, {user_name}! 😊 Always happy to help — what should we check next?", f"Thank you so much, {user_name}! What should we look at next?", ["Today's spend?", "Remaining budget?"])
+
+    if social_intent == "thanks":
+        if lang_mode == "hi":
+            return _reply("आपका स्वागत है! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा। 😊", "आपका स्वागत है! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा।", ["आज का खर्च?", "बजट स्टेटस?"])
+        if lang_mode == "hinglish":
+            return _reply("Always welcome! Koi aur kharch ya hisaab dekhna ho to kabhi bhi puch lena. 😊", "Koi baat nahi! Jab bhi koi kharch ya hisaab dekhna ho to bata dena.", ["Aaj ka kharcha?", "Balance kitna hai?"])
+        return _reply("You're welcome! Let me know anytime you want to check your expenses or budget. 😊", "You're welcome! Let me know anytime you want to check your expenses or budget.", ["Today's spend?", "Account balances?"])
+
+    if social_intent == "joke":
+        if lang_mode == "hi":
+            return _reply(
+                "😄 एक छोटा सा फाइनेंस जोक सुनिए:\nदोस्त: *\"यार पैसे टिकते ही नहीं!\"*\nदूसरा दोस्त: *\"चाय कम पी, वरना UPI वाला भी कहेगा — भाई थोड़ा आराम कर लो!\"* ☕\n\nमज़ाक अलग, वैसे आज का खर्च देखना है?",
+                "एक छोटा सा जोक सुनिए! दोस्त बोला यार पैसे टिकते नहीं। दूसरा बोला चाय कम पी, वरना यू पी आई वाला भी कहेगा भाई थोड़ा आराम कर लो!",
+                ["आज कितना खर्च हुआ?", "बचा हुआ बजट?"],
+            )
+        if lang_mode == "hinglish":
+            return _reply(
+                "😄 Ek light joke suno:\nDost: *\"Yaar samajh nahi aata salary jaati kahan hai!\"*\nFinly: *\"Subah chai, shaam coffee aur raat me Swiggy — bas wahin chali jaati hai!\"* ☕\n\nWaise aaj ka kharch check karein?",
+                "Ek light joke suno! Dost bola samajh nahi aata salary kahan jaati hai. Main boli subah chai, shaam coffee aur raat me delivery, wahin chali jaati hai!",
+                ["Aaj ka kharcha?", "Top category?"],
+            )
+        return _reply(
+            "😄 Here's a quick one: Why did the wallet go to therapy? Because it couldn't handle all the sudden coffee breakthroughs! ☕\n\nWant to peek at today's spending?",
+            "Here's a quick one: Why did the wallet go to therapy? Because it couldn't handle all the sudden coffee breakthroughs!",
+            ["Today's spend?", "Top expense?"],
+        )
+
+    if social_intent == "greeting":
         if lang_mode == "hi":
             return _reply(
                 f"नमस्ते {user_name}! मैं बिल्कुल बढ़िया हूँ 😊\n\nबताइए आज क्या देखना है — आज का खर्च, किसी कैटेगरी का हिसाब, या कोई नया खर्च जोड़ना है?",
-                f"नमस्ते {user_name}! बताइए आज आपको क्या जानना है?",
+                f"नमस्ते {user_name}! मैं बिल्कुल बढ़िया हूँ, बताइए आज आपको क्या जानना है?",
                 ["आज कितना खर्च हुआ?", "बजट कितना बचा है?", "UPI से कितना खर्च?"],
             )
         if lang_mode == "hinglish":
             return _reply(
-                f"Hello {user_name}! Sab badhiya 😊\n\nBatao aaj kya puchna hai — aaj ka kharcha, monthly budget, ya koi naya expense add karna hai?",
-                f"Hello {user_name}! Sab badhiya, batao aaj kya puchna hai?",
+                f"Hello {user_name}! Sab ekdam badhiya chal raha hai 😊\n\nBatao aaj kya check karna hai — aaj ka kharcha, monthly budget, ya koi naya expense add karna hai?",
+                f"Hello {user_name}! Sab ekdam badhiya chal raha hai, batao aaj aapko kya check karna hai?",
                 ["Aaj kitna kharcha hua?", "Bacha hua budget?", "Is hafte ka spend?"],
             )
         return _reply(
             f"Hey {user_name}! Doing great 😊 What would you like to check today — your spending, category breakdown, or budget?",
-            f"Hey {user_name}! What would you like to check today?",
+            f"Hey {user_name}! Doing great, what would you like to check today?",
             ["Today's spend?", "Remaining budget?", "Top expense?"],
-        )
-
-    if (tokens <= thank_words or any(w in low for w in ("thank you", "धन्यवाद", "शुक्रिया"))) and len(tokens) <= 4 and not time_label:
-        if lang_mode == "hi":
-            return _reply("आपका स्वागत है! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा। 😊", "आपका स्वागत है!", ["आज का खर्च?", "बजट स्टेटस?"])
-        if lang_mode == "hinglish":
-            return _reply("Always welcome! Koi aur kharch ya hisaab dekhna ho to kabhi bhi puch lena. 😊", "Always welcome!", ["Aaj ka kharcha?", "Balance kitna hai?"])
-        return _reply("You're welcome! Let me know anytime you want to check your expenses or budget. 😊", "You're welcome!", ["Today's spend?", "Account balances?"])
-
-    if any(p in low for p in identity_phrases) and len(tokens) <= 6:
-        if lang_mode == "hi":
-            return _reply(
-                "मैं **Finly** हूँ — आपका स्मार्ट पर्सनल फाइनेंस साथी! आप मुझसे आज/कल/महीने का खर्च, किसी भी कैटेगरी (जैसे Food, EMI, Petrol), Cash vs UPI खर्च, बजट और बचत के बारे में पूछ सकते हैं, या बोलकर नया खर्च जोड़ सकते हैं।",
-                "मैं Finly हूँ, आपका फाइनेंस साथी! आप मुझसे अपने खर्च, बजट और बचत के बारे में कुछ भी पूछ सकते हैं।",
-                ["आज कितना खर्च हुआ?", "बचा हुआ बजट?", "50/30/20 नियम क्या है?"],
-            )
-        if lang_mode == "hinglish":
-            return _reply(
-                "Main **Finly** hu — aapka smart expense companion! Aap mujhse aaj/kal/hafta/mahina ka kharch, kisi bhi category ya subcategory, UPI vs Cash spend, budget status puch sakte ho, ya direct naya expense add karwa sakte ho.",
-                "Main Finly hu! Aap mujhse apne kharch, UPI spend, budget aur bachat ke baare me kuch bhi puch sakte ho.",
-                ["Aaj ka kharcha?", "UPI se kitna gaya?", "50 chai add kar do"],
-            )
-        return _reply(
-            "I'm **Finly**, your personal finance assistant! Ask me about today's or this week's spending, any category or payment channel (UPI/Cash/Cards), purchase affordability, or ask me to log a new expense.",
-            "I'm Finly, your personal finance assistant! Ask me about your spending, budgets, or affordability.",
-            ["How much spent today?", "UPI vs Cash spend?", "Budget remaining?"],
         )
 
     # 3. NAVIGATION INTENTS
@@ -2048,7 +2220,7 @@ def smart_conversational_engine(
     # 4. RECORD / ADD EXPENSE OR INCOME INTENT
     amounts = re.findall(r"\b\d+(?:,\d+)*(?:\.\d+)?\b", eff_low.replace(",", ""))
     parsed_amt = float(amounts[0]) if amounts else None
-    if any(k in eff_tokens for k in ("add", "record", "log", "likh", "daal", "jod", "entry")) or any(p in eff_low for p in ("add kar", "likh do", "daal do", "note kar", "जोड़ दो", "लिख दो")):
+    if any(k in eff_tokens for k in ("add", "record", "log", "likh", "daal", "jod", "entry", "लिख", "लिखो", "जोड़", "जोड़ो", "डाल", "डालो", "ऐड")) or any(p in eff_low for p in ("add kar", "likh do", "daal do", "note kar", "जोड़ दो", "लिख दो", "डाल दो")):
         amt = parsed_amt if (parsed_amt and parsed_amt > 0) else 50.0
         is_inc = any(k in eff_tokens for k in ("salary", "income", "received", "aayi", "mila", "bonus"))
         tx_t = "INCOME" if is_inc else "EXPENSE"
@@ -2165,6 +2337,18 @@ def smart_conversational_engine(
     # 7. DYNAMIC TARGETED LEDGER QUERY (Any Combination of Time Window + Category + Subcategory + Payment Channel!)
     has_targeted_scope = bool(time_label or entities["category"] or entities["subcategory"] or entities["payment_channel"])
     has_spend_word = any(k in eff_tokens for k in ("spend", "spent", "expense", "expenses", "kharch", "kharcha", "kharche", "gaya")) or ("खर्च" in eff_low)
+    is_special_month_metric = (
+        not entities["category"]
+        and not entities["subcategory"]
+        and not entities["payment_channel"]
+        and time_label in (None, "this_month")
+        and any(k in eff_tokens for k in (
+            "income", "salary", "earned", "earning", "savings", "net", "aamdani", "kamayi", "आमदनी", "बचत",
+            "balance", "account", "accounts", "bank", "wallet", "wallets", "worth", "बैलेंस", "खाते",
+            "top", "highest", "biggest", "largest", "zyada", "jyada", "sabse", "ज्यादा", "सबसे",
+            "goal", "goals", "lakshya", "लक्ष्य", "upcoming", "recurring", "dues", "pending", "bill", "bills", "बिल",
+        ))
+    )
     is_budget_only = (
         (any(k in eff_tokens for k in ("budget", "limit", "runway", "bacha", "remaining")) or ("बजट" in eff_low))
         and (not time_label or (time_label == "this_month" and not has_spend_word))
@@ -2172,7 +2356,7 @@ def smart_conversational_engine(
         and not entities["payment_channel"]
     )
 
-    if has_targeted_scope and not is_budget_only:
+    if has_targeted_scope and not is_budget_only and not is_special_month_metric:
         res = _query_ledger_from_context(
             context,
             user_id,
@@ -2385,13 +2569,22 @@ def smart_conversational_engine(
     # 14. NOTE / MERCHANT KEYWORD SEARCH IN LEDGER
     # Search user's actual transaction notes for non-stopword terms (e.g. "bhujiya", "uber", "medicine")
     stopwords = {
-        "what", "when", "where", "which", "how", "much", "many", "did", "does", "was", "were",
-        "the", "for", "and", "with", "about", "tell", "show", "give", "finly", "hello", "hey",
-        "please", "bro", "bhai", "yaar", "sir", "can", "you", "mera", "mere", "meri", "kitna",
-        "kitne", "kya", "hai", "hain", "hua", "tha", "pe", "me", "se", "ka", "ki", "ke", "ko",
-        "mein", "batao", "bata", "dikhao", "कर", "क्या", "कितना", "हुआ", "बताओ", "है", "में"
+        "what", "when", "where", "which", "who", "whom", "whose", "why", "how", "much", "many",
+        "did", "does", "do", "doing", "done", "was", "were", "are", "is", "am", "have", "has", "had",
+        "the", "for", "and", "with", "about", "from", "tell", "show", "give", "know", "finly",
+        "hello", "hey", "please", "bro", "bhai", "yaar", "dost", "sir", "madam", "can", "you",
+        "your", "yours", "yourself", "mine", "name", "made", "make", "created", "live", "good",
+        "bad", "nice", "very", "really", "morning", "evening", "night", "afternoon",
+        "mera", "mere", "meri", "tum", "tumhara", "tumhari", "tumhare", "aap", "aapka", "aapki", "aapke",
+        "tera", "teri", "tere", "apna", "apni", "apne", "main", "mai", "hum", "hoon", "naam", "kaun",
+        "kaha", "kahan", "kab", "kyu", "kyun", "kyon", "kaise", "kaisa", "kaisi", "banaya", "kisne",
+        "rehte", "rahte", "raha", "rahe", "rahi", "kitna", "kitni", "kitne", "kya", "hai", "hain",
+        "hua", "huye", "hui", "tha", "thi", "the", "pe", "me", "se", "ka", "ki", "ke", "ko",
+        "mein", "batao", "bata", "bataye", "bataiye", "bolo", "bol", "suno", "dikhao", "kar", "karo",
+        "karein", "karna", "karne", "badhiya", "badiya", "mast", "shabash",
+        "कर", "क्या", "कितना", "हुआ", "बताओ", "बताइए", "है", "हैं", "में", "तुम्हारा", "आपका", "मेरा", "नाम", "कौन", "कैसे", "कहाँ", "क्यों"
     }
-    content_terms = [t for t in re.findall(r"[a-z0-9]+", eff_low) if t not in stopwords and len(t) >= 3]
+    content_terms = [t for t in re.findall(r"[a-z0-9\u0900-\u097F]+", eff_low) if t not in stopwords and len(t) >= 3]
     rows_6m_mem = context.get("_tx_rows_6m")
     if content_terms:
         # Fast in-memory keyword scan first (zero extra DB connections!)

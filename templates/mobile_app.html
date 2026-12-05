@@ -25,7 +25,7 @@
   <meta property="og:image" content="https://expense-tracker-pro-ecl2.onrender.com/static/icons/icon-512.png">
   <meta property="og:url" content="https://expense-tracker-pro-ecl2.onrender.com/">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="app-shell-version" content="v7.5">
+  <meta name="app-shell-version" content="v7.6">
 
   <!-- Instant Synchronous PWA Standalone Detection (Zero-Flicker) -->
   <script>
@@ -6179,15 +6179,15 @@
             window.location.reload();
           }
         };
-        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_5'));
+        navigator.serviceWorker.addEventListener('controllerchange', () => triggerSwUpgradeReload('v7_6'));
         navigator.serviceWorker.addEventListener('message', (evt) => {
-          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.5-cache') {
-            triggerSwUpgradeReload('v7_5');
+          if (evt.data && evt.data.type === 'SW_ACTIVATED' && evt.data.cache === 'expense-pro-v7.6-cache') {
+            triggerSwUpgradeReload('v7_6');
           } else if (evt.data && evt.data.type === 'SW_HTML_UPDATED' && evt.data.version) {
             triggerSwUpgradeReload(evt.data.version);
           }
         });
-        navigator.serviceWorker.register('/static/service-worker.js?v=7.5').then(reg => {
+        navigator.serviceWorker.register('/static/service-worker.js?v=7.6').then(reg => {
           reg.update();
         }).catch(() => {});
       }
@@ -15794,7 +15794,7 @@
       }
       const txt = String(rawText || '');
       if (/[\u0900-\u097F]/.test(txt)) return 'hi';
-      if (/\b(kharch|kharcha|kharche|rupaye|rupay|bacha|bache|mahine|mahina|hafta|aaj|kal|paisa|paise|huye|hua|hain|hai|namaste|batao|bata|kitna|kitne|aapka|aapke|mera|meri|apne|karo|karein|chahiye|sakte|sakta|sabse|zyada|hisaab)\b/i.test(txt)) {
+      if (/\b(kharch|kharcha|kharche|rupaye|rupay|bacha|bache|mahine|mahina|hafta|aaj|kal|paisa|paise|huye|hua|hain|hai|namaste|batao|bata|kitna|kitne|aapka|aapke|aapki|tumhara|tumhari|tera|meri|mera|apne|apna|karo|karein|chahiye|sakte|sakta|sabse|zyada|hisaab|naam|hoon|hu|kaun|kisne|banaya|kahan|rehti|rehte|accha|achha|milte|hamesha|mast|shabash|alvida)\b/i.test(txt)) {
         return 'hinglish';
       }
       return 'en';
@@ -16247,39 +16247,99 @@
     function _tryClientInstantChat(text) {
       const low = String(text || '').trim().toLowerCase();
       if (!low) return null;
-      const financeRe = /\b(spend|spent|expense|expenses|kharch|kharcha|kharche|budget|limit|save|saving|savings|income|salary|balance|bank|upi|cash|card|cards|afford|buy|kharid|transaction|transactions|history|bill|bills|goal|goals|emi|loan|food|petrol|aaj|kal|parso|today|yesterday|week|month|hafta|hafte|mahina|mahine|rupay|rupaye|kitna|kitni|kitne|add|record|log|daal|likh|sip|mutual|cibil)\b/;
-      if (financeRe.test(low) || /[\u0900-\u097F]/.test(low) && /(खर्च|बजट|बचत|आज|कल|बिल|लक्ष्य|ट्रांजैक्शन)/.test(low)) {
+      const tokens = low.match(/[a-z0-9\u0900-\u097F]+/g) || [];
+      if (tokens.length === 0 || tokens.length > 9) return null;
+
+      // Never intercept real finance queries or date queries (server answers live ledger data)
+      const financeRe = /\b(spend|spent|expense|expenses|kharch|kharcha|kharche|budget|limit|save|saving|savings|income|salary|balance|bank|upi|cash|card|cards|account|accounts|category|categories|afford|buy|kharid|khareed|transaction|transactions|history|bill|bills|goal|goals|emi|loan|food|petrol|aaj|kal|parso|today|yesterday|week|month|hafta|hafte|mahina|mahine|rupay|rupaye|paisa|paise|kitna|kitni|kitne|add|record|log|daal|likh|jod|sip|mutual|cibil|date)\b/;
+      if (financeRe.test(low) || /(खर्च|बजट|बचत|आज|कल|बिल|लक्ष्य|ट्रांजैक्शन|बैलेंस|खाता|खाते|आमदनी|तारीख)/.test(low)) {
         return null;
       }
-      const tokens = low.replace(/[^\w\s]/g, '').split(/\s+/).filter(Boolean);
-      if (tokens.length > 7) return null;
-      const vocatives = new Set(['finly', 'ai', 'bot', 'assistant', 'friend', 'bro', 'bhai', 'yaar', 'dost', 'sir', 'madam', 'ji', 'please', 'pls', 'dear']);
-      const core = tokens.filter(t => !vocatives.has(t));
-      const greetWords = new Set(['hi', 'hello', 'hey', 'hii', 'hlo', 'helo', 'namaste', 'namaskar', 'pranam', 'sup', 'yo', 'hola', 'hiii', 'greetings', 'aajkal']);
-      const thankWords = new Set(['thanks', 'thank', 'thankyou', 'ty', 'shukriya', 'dhanyawad', 'ok', 'okay', 'cool', 'nice', 'great', 'awesome', 'badhiya', 'badiya', 'bye', 'alvida']);
-      const greetPhrases = ['good morning', 'good afternoon', 'good evening', 'good night', 'kaise ho', 'kaise hain', 'kya haal', 'kya chal raha', 'aur batao', 'how are you', 'how r u', 'whats up', "what's up", 'how is it going', 'who are you', 'what is your name', 'tum kaun ho', 'kya kar sakte ho', 'नमस्ते', 'प्रणाम', 'कैसे हो', 'क्या हाल', 'शुक्रिया', 'धन्यवाद', 'तुम कौन हो'];
-      const matchesGreeting = (core.length > 0 && core.every(t => greetWords.has(t))) || greetPhrases.some(p => low.includes(p));
-      const matchesThanks = (core.length > 0 && core.every(t => thankWords.has(t)) && tokens.length <= 4) || low.includes('शुक्रिया') || low.includes('धन्यवाद');
-      if (!matchesGreeting && !matchesThanks) return null;
 
       const fname = (APP_STATE && APP_STATE.user && APP_STATE.user.name) ? String(APP_STATE.user.name).split(/\s+/)[0] : 'Friend';
       const isHi = /[\u0900-\u097F]/.test(low);
-      const isHinglish = !isHi && /\b(kaise|kya|haal|chal|aajkal|namaste|pranam|shukriya|dhanyawad|badhiya|badiya|batao|kaun|bhai|yaar|dost|tum)\b/.test(low);
-      const detLang = isHi ? 'hi' : (isHinglish ? 'hinglish' : 'en');
+      const isHinglish = !isHi && /\b(kaise|kaisa|kaisi|kya|haal|chal|aajkal|namaste|namaskar|pranam|shukriya|dhanyawad|badhiya|badiya|mast|shabash|acche|achhe|batao|bata|bataiye|kaun|bhai|bhaiya|yaar|dost|tum|tumhara|tumhari|aap|aapka|aapki|tera|teri|mera|meri|naam|kisne|banaya|kaha|kahan|rehte|rehti|kar|rahe|rahi|ho|hu|hoon|alvida|phir|milte|ram|radhe|sunao)\b/.test(low);
+      const tri = (hiObj, hgObj, enObj) => isHi ? { lang_mode: 'hi', ...hiObj } : (isHinglish ? { lang_mode: 'hinglish', ...hgObj } : { lang_mode: 'en', ...enObj });
 
-      if (matchesThanks) {
-        if (isHi) return { lang_mode: 'hi', reply: `आपका स्वागत है ${fname}! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा। 😊`, spoken_text: `आपका स्वागत है ${fname}! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा।`, followup_chips: ["आज का खर्च?", "बजट स्टेटस?"] };
-        if (isHinglish) return { lang_mode: 'hinglish', reply: `Always welcome ${fname}! Koi bhi kharch ya hisaab check karna ho toh kabhi bhi puch lena. 😊`, spoken_text: `Koi baat nahi ${fname}! Jab bhi koi kharch ya hisaab puchna ho to bata dena.`, followup_chips: ["Aaj ka kharcha?", "Balance kitna hai?"] };
-        return { lang_mode: 'en', reply: `You're welcome, ${fname}! Let me know anytime you want to check your expenses or budget. 😊`, spoken_text: `You're welcome, ${fname}! Let me know anytime you want to check your expenses or budget.`, followup_chips: ["Today's spend?", "Remaining budget?"] };
+      const vocatives = new Set(['finly', 'ai', 'bot', 'assistant', 'friend', 'bro', 'bhai', 'bhaiya', 'yaar', 'dost', 'sir', 'madam', 'ji', 'please', 'pls', 'dear', 'जी', 'भाई', 'दोस्त']);
+      const core = tokens.filter(t => !vocatives.has(t));
+
+      const userNamePhrases = ['mera naam kya', 'mera name kya', 'what is my name', 'whats my name', "what's my name", 'who am i', 'main kaun hu', 'main kaun hoon', 'mai kaun hu', 'do you know my name', 'मेरा नाम क्या', 'मैं कौन हूँ', 'मेरा नाम'];
+      if (userNamePhrases.some(p => low.includes(p))) {
+        return tri(
+          { reply: `आपका नाम **${fname}** है! 😊 बताइए आज मैं आपके पैसों या खर्च में क्या मदद करूँ?`, spoken_text: `आपका नाम ${fname} है! बताइए आज मैं क्या मदद करूं?`, followup_chips: ["आज का खर्च?", "खातों का बैलेंस?"] },
+          { reply: `Aapka naam **${fname}** hai! 😊 Batao aaj aapke kharch ya budget me kya check karna hai?`, spoken_text: `Aapka naam ${fname} hai! Batao aaj kya check karna hai?`, followup_chips: ["Aaj ka kharcha?", "Balance kitna hai?"] },
+          { reply: `Your name is **${fname}**! 😊 What would you like to check in your finances today?`, spoken_text: `Your name is ${fname}! What would you like to check today?`, followup_chips: ["Today's spend?", "Account balances?"] }
+        );
       }
-      if (low.includes('who are you') || low.includes('what is your name') || low.includes('tum kaun ho') || low.includes('kya kar sakte ho') || low.includes('तुम कौन हो')) {
-        if (isHi) return { lang_mode: 'hi', reply: `मैं **Finly** हूँ — आपका स्मार्ट फाइनेंस साथी! आप मुझसे आज/कल का खर्च, UPI vs Cash हिसाब, बजट और बचत के बारे में कुछ भी पूछ सकते हैं।`, spoken_text: "मैं Finly हूँ, आपकी स्मार्ट फाइनेंस साथी! आप मुझसे खर्च, बजट और बचत के बारे में कुछ भी पूछ सकते हैं।", followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?"] };
-        if (isHinglish) return { lang_mode: 'hinglish', reply: `Main **Finly** hu — aapka smart expense companion! Aap mujhse aaj/kal ka kharch, UPI vs Cash spend, budget status puch sakte ho, ya direct naya expense add karwa sakte ho.`, spoken_text: "Main Finly hu, aapki smart finance companion! Aap mujhse apne kharch aur budget ke baare me kuch bhi puch sakte ho.", followup_chips: ["Aaj ka kharcha?", "50 coffee add kar do"] };
-        return { lang_mode: 'en', reply: `I'm **Finly**, your personal finance assistant! Ask me about today's spending, category breakdowns, UPI vs Cash split, or budget limits.`, spoken_text: "I'm Finly, your personal finance assistant! Ask me about today's spending, category breakdowns, or budget limits.", followup_chips: ["Today's spend?", "Remaining budget?"] };
+
+      const botNamePhrases = ['tumhara naam', 'tumhara name', 'aapka naam', 'aapka name', 'tera naam', 'tera name', 'apna naam', 'naam kya hai', 'naam batao', 'naam btao', 'naam bataiye', 'what is your name', 'whats your name', "what's your name", 'tell me your name', 'may i know your name', 'who are you', 'who r u', 'what are you', 'introduce yourself', 'tum kaun ho', 'aap kaun', 'tum kaun', 'kaun ho tum', 'what can you do', 'kya kar sakte ho', 'तुम्हारा नाम', 'आपका नाम', 'तेरा नाम', 'अपना नाम', 'नाम क्या है', 'नाम बताओ', 'तुम कौन हो', 'आप कौन', 'क्या कर सकते हो'];
+      const idSingle = new Set(['name', 'naam', 'names', 'नाम', 'help']);
+      if (botNamePhrases.some(p => low.includes(p)) || (core.length > 0 && core.every(t => idSingle.has(t)))) {
+        return tri(
+          { reply: `मेरा नाम **Finly** है ${fname}! 😊 मैं आपकी स्मार्ट पर्सनल फाइनेंस साथी हूँ — आप मुझसे आज या इस महीने का खर्च, UPI vs Cash हिसाब, बजट स्टेटस और बचत के बारे में कुछ भी पूछ सकते हैं, या नया खर्च भी जुड़वा सकते हैं।`, spoken_text: `मेरा नाम Finly है ${fname}! मैं आपकी स्मार्ट पर्सनल फाइनेंस साथी हूँ, आप मुझसे अपने खर्च और बजट के बारे में कुछ भी पूछ सकते हैं।`, followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?"] },
+          { reply: `Mera naam **Finly** hai ${fname}! 😊 Main aapki smart finance companion hu — aap mujhse aaj ya is mahine ka kharch, UPI vs Cash spend, budget status aur bachat ke baare me kuch bhi puch sakte ho, ya direct naya expense add karwa sakte ho!`, spoken_text: `Mera naam Finly hai ${fname}! Main aapki smart finance companion hu, aap mujhse apne kharch aur budget ke baare me kuch bhi puch sakte ho.`, followup_chips: ["Aaj ka kharcha?", "50 coffee add kar do"] },
+          { reply: `My name is **Finly**, ${fname}! 😊 I'm your smart personal finance companion — ask me about today's or this month's spending, UPI vs Cash breakdown, budgets, or ask me to log a new expense anytime!`, spoken_text: `My name is Finly, ${fname}! I'm your smart personal finance companion, and you can ask me about your spending or budgets anytime.`, followup_chips: ["Today's spend?", "Remaining budget?"] }
+        );
       }
-      if (isHi) return { lang_mode: 'hi', reply: `नमस्ते ${fname}! मैं बिल्कुल बढ़िया हूँ 😊\n\nबताइए आज क्या देखना है — आज का खर्च, बजट स्टेटस, या कोई नया खर्च जोड़ना है?`, spoken_text: `नमस्ते ${fname}! मैं बिल्कुल बढ़िया हूँ। बताइए आज आपको क्या जानना है?`, followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?", "UPI से कितना खर्च?"] };
-      if (isHinglish) return { lang_mode: 'hinglish', reply: `Hello ${fname}! Sab badhiya 😊\n\nBatao aaj kya check karna hai — aaj ka kharcha, monthly budget, ya koi naya expense add karna hai?`, spoken_text: `Hello ${fname}! Sab badhiya hai, batao aaj aapko kya check karna hai?`, followup_chips: ["Aaj kitna kharcha hua?", "Bacha hua budget?", "UPI se kitna gaya?"] };
-      return { lang_mode: detLang, reply: `Hey ${fname}! Doing great 😊 What would you like to check today — your spending, category breakdown, or budget?`, spoken_text: `Hey ${fname}! Doing great. What would you like to check today?`, followup_chips: ["Today's spend?", "Remaining budget?", "Top expense?"] };
+
+      const creatorPhrases = ['kisne banaya', 'kisne bnaya', 'who made you', 'who created you', 'who built you', 'kaha se ho', 'kahan se ho', 'kaha rehte', 'kahan rehte', 'where do you live', 'where are you from', 'are you human', 'are you real', 'are you ai', 'are you a bot', 'are you a girl', 'tum ladki ho', 'insaan ho ya', 'तुम्हें किसने बनाया', 'किसने बनाया', 'कहाँ से हो', 'कहाँ रहते हो'];
+      if (creatorPhrases.some(p => low.includes(p))) {
+        return tri(
+          { reply: `मैं **Finly** हूँ — Expense Tracker Pro की स्मार्ट AI फाइनेंस असिस्टेंट! मुझे आपके खर्च, बचत और बजट को एक दोस्त की तरह आसान बनाने के लिए बनाया गया है। 😊`, spoken_text: `मैं Finly हूँ, Expense Tracker Pro की स्मार्ट फाइनेंस साथी! मुझे आपके खर्च और बजट को आसान बनाने के लिए बनाया गया है।`, followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?"] },
+          { reply: `Main **Finly** hu — Expense Tracker Pro ki smart AI finance friend! Mujhe aapke daily kharch, UPI spend aur savings ko bilkul easy banane ke liye banaya gaya hai, aur main yahin aapke app me rehti hu. 😊`, spoken_text: `Main Finly hu, Expense Tracker Pro ki smart AI friend! Mujhe aapke kharch aur budget ko bilkul aasaan banane ke liye banaya gaya hai.`, followup_chips: ["Aaj ka kharcha?", "Bacha hua budget?"] },
+          { reply: `I'm **Finly**, your AI finance companion built right inside Expense Tracker Pro! I live here to help you track spending, protect your budget, and make smarter money moves. 😊`, spoken_text: `I'm Finly, built right inside Expense Tracker Pro to make tracking your money effortless!`, followup_chips: ["Today's spend?", "Remaining budget?"] }
+        );
+      }
+
+      const farewellWords = new Set(['bye', 'goodbye', 'alvida', 'tata', 'gn', 'अलविदा', 'बाए']);
+      const farewellPhrases = ['good bye', 'good night', 'see you', 'phir milte', 'fir milte', 'शुभ रात्रि', 'बाए बाए'];
+      if ((core.length > 0 && core.every(t => farewellWords.has(t))) || farewellPhrases.some(p => low.includes(p))) {
+        return tri(
+          { reply: `अलविदा ${fname}! अपना ध्यान रखिएगा, जब भी हिसाब देखना हो मैं यहीं हूँ। 👋`, spoken_text: `अलविदा ${fname}! अपना ध्यान रखिएगा।`, followup_chips: ["आज का खर्च?", "बजट स्टेटस?"] },
+          { reply: `Bye ${fname}! Take care, jab bhi koi kharch ya budget check karna ho main yahin hu. 👋`, spoken_text: `Bye ${fname}! Take care, milte hain phir!`, followup_chips: ["Aaj ka kharcha?", "Balance kitna hai?"] },
+          { reply: `Bye ${fname}! Take care — I'm right here whenever you want to check your finances. 👋`, spoken_text: `Bye ${fname}! Take care, talk soon!`, followup_chips: ["Today's spend?", "Account balances?"] }
+        );
+      }
+
+      const complimentPhrases = ['shabash', 'good job', 'well done', 'nice answer', 'love you', 'you are awesome', 'you are great', 'you are smart', 'you are the best', 'bahut badhiya', 'bahut acche', 'bahut achhe', 'mast ho', 'kya baat hai', 'maza aa gaya', 'बहुत बढ़िया', 'शाबाश'];
+      if (complimentPhrases.some(p => low.includes(p))) {
+        return tri(
+          { reply: `बहुत-बहुत शुक्रिया ${fname}! 😊 आपकी मदद करके मुझे बहुत खुशी होती है। बताइए अब क्या देखना है?`, spoken_text: `बहुत शुक्रिया ${fname}! बताइए अब मैं क्या मदद करूं?`, followup_chips: ["आज का खर्च?", "बचा हुआ बजट?"] },
+          { reply: `Aww thank you ${fname}! 😊 Aapki help karke hamesha accha lagta hai. Batao aage kya check karein?`, spoken_text: `Thank you ${fname}! Aapki help karke accha laga. Batao aage kya dekhein?`, followup_chips: ["Aaj ka kharcha?", "Top expense?"] },
+          { reply: `Thank you so much, ${fname}! 😊 Always happy to help — what should we check next?`, spoken_text: `Thank you so much, ${fname}! What should we look at next?`, followup_chips: ["Today's spend?", "Remaining budget?"] }
+        );
+      }
+
+      const thankWords = new Set(['thanks', 'thank', 'thankyou', 'ty', 'shukriya', 'dhanyawad', 'welcome', 'ok', 'okay', 'cool', 'nice', 'great', 'awesome', 'badhiya', 'badiya', 'mast', 'शुक्रिया', 'धन्यवाद', 'ठीक', 'बढ़िया']);
+      if ((core.length > 0 && core.every(t => thankWords.has(t)) && tokens.length <= 5) || low.includes('thank you') || low.includes('शुक्रिया') || low.includes('धन्यवाद')) {
+        return tri(
+          { reply: `आपका स्वागत है ${fname}! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा। 😊`, spoken_text: `आपका स्वागत है ${fname}! जब भी कोई हिसाब देखना हो, बस बता दीजिएगा।`, followup_chips: ["आज का खर्च?", "बजट स्टेटस?"] },
+          { reply: `Always welcome ${fname}! Koi bhi kharch ya hisaab check karna ho toh kabhi bhi puch lena. 😊`, spoken_text: `Koi baat nahi ${fname}! Jab bhi koi kharch ya hisaab puchna ho to bata dena.`, followup_chips: ["Aaj ka kharcha?", "Balance kitna hai?"] },
+          { reply: `You're welcome, ${fname}! Let me know anytime you want to check your expenses or budget. 😊`, spoken_text: `You're welcome, ${fname}! Let me know anytime you want to check your expenses or budget.`, followup_chips: ["Today's spend?", "Remaining budget?"] }
+        );
+      }
+
+      const jokePhrases = ['joke', 'funny', 'chutkula', 'hasao', 'bore ho raha', 'bore ho rha', 'bored', 'मज़ाक', 'चुटकुला', 'बोर'];
+      if (jokePhrases.some(p => low.includes(p))) {
+        return tri(
+          { reply: `😄 एक छोटा सा फाइनेंस जोक सुनिए:\nदोस्त: *"यार पैसे टिकते ही नहीं!"*\nदूसरा दोस्त: *"चाय कम पी, वरना UPI वाला भी कहेगा — भाई थोड़ा आराम कर लो!"* ☕\n\nमज़ाक अलग, वैसे आज का खर्च देखना है?`, spoken_text: `एक छोटा सा जोक सुनिए! दोस्त बोला यार पैसे टिकते नहीं। दूसरा बोला चाय कम पी, वरना यू पी आई वाला भी कहेगा भाई थोड़ा आराम कर लो!`, followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?"] },
+          { reply: `😄 Ek light joke suno:\nDost: *"Yaar samajh nahi aata salary jaati kahan hai!"*\nFinly: *"Subah chai, shaam coffee aur raat me Swiggy — bas wahin chali jaati hai!"* ☕\n\nWaise aaj ka kharch check karein?`, spoken_text: `Ek light joke suno! Dost bola samajh nahi aata salary kahan jaati hai. Main boli subah chai, shaam coffee aur raat me delivery, wahin chali jaati hai!`, followup_chips: ["Aaj ka kharcha?", "Top category?"] },
+          { reply: `😄 Here's a quick one: Why did the wallet go to therapy? Because it couldn't handle all the sudden coffee breakthroughs! ☕\n\nWant to peek at today's spending?`, spoken_text: `Here's a quick one: Why did the wallet go to therapy? Because it couldn't handle all the sudden coffee breakthroughs!`, followup_chips: ["Today's spend?", "Top expense?"] }
+        );
+      }
+
+      const greetWords = new Set(['hi', 'hello', 'hey', 'hii', 'hlo', 'helo', 'namaste', 'namaskar', 'pranam', 'sup', 'yo', 'hola', 'hiii', 'greetings', 'aajkal', 'gm', 'नमस्ते', 'प्रणाम', 'हेलो']);
+      const greetPhrases = ['good morning', 'good afternoon', 'good evening', 'kaise ho', 'kaise hain', 'kaisa hai', 'kya haal', 'kya chal raha', 'kya kar rahe ho', 'kya kar rahi ho', 'aur batao', 'sab theek', 'sab badhiya', 'ram ram', 'radhe radhe', 'sat sri akal', 'assalamualaikum', 'jai hind', 'how are you', 'how r u', 'whats up', "what's up", 'how is it going', "how's it going", 'कैसे हो', 'कैसे हैं', 'क्या हाल', 'क्या चल रहा', 'क्या कर रहे हो', 'सुप्रभात'];
+      if ((core.length > 0 && core.every(t => greetWords.has(t))) || greetPhrases.some(p => low.includes(p))) {
+        return tri(
+          { reply: `नमस्ते ${fname}! मैं बिल्कुल बढ़िया हूँ 😊\n\nबताइए आज क्या देखना है — आज का खर्च, बजट स्टेटस, या कोई नया खर्च जोड़ना है?`, spoken_text: `नमस्ते ${fname}! मैं बिल्कुल बढ़िया हूँ, बताइए आज आपको क्या जानना है?`, followup_chips: ["आज कितना खर्च हुआ?", "बचा हुआ बजट?", "UPI से कितना खर्च?"] },
+          { reply: `Hello ${fname}! Sab ekdam badhiya chal raha hai 😊\n\nBatao aaj kya check karna hai — aaj ka kharcha, monthly budget, ya koi naya expense add karna hai?`, spoken_text: `Hello ${fname}! Sab ekdam badhiya chal raha hai, batao aaj aapko kya check karna hai?`, followup_chips: ["Aaj kitna kharcha hua?", "Bacha hua budget?", "UPI se kitna gaya?"] },
+          { reply: `Hey ${fname}! Doing great 😊 What would you like to check today — your spending, category breakdown, or budget?`, spoken_text: `Hey ${fname}! Doing great, what would you like to check today?`, followup_chips: ["Today's spend?", "Remaining budget?", "Top expense?"] }
+        );
+      }
+
+      return null;
     }
 
     let _aiRequestInFlight = false;
@@ -16306,7 +16366,7 @@
       aiConversationHistory.push({ role: 'user', content: text });
       saveAiChatHistoryToStorage();
 
-      // 0ms Instant Local Path for greetings/thanks/identity (no network roundtrip!)
+      // 0ms Instant Local Path for greetings/name/identity/thanks/jokes (no network roundtrip!)
       const instantSocial = _tryClientInstantChat(text);
       if (instantSocial) {
         aiConversationHistory.push({ role: 'assistant', content: instantSocial.reply, meta: instantSocial });
@@ -16348,7 +16408,38 @@
       try {
         // Prefer real-time SSE streaming so tokens appear word-by-word like ChatGPT
         let streamedOk = false;
+        const _processSseLine = (rawLine) => {
+          const ln = String(rawLine || '').trim();
+          if (!ln.startsWith('data:')) return;
+          const payloadStr = ln.slice(5).trim();
+          if (!payloadStr) return;
+          let evt = null;
+          try { evt = JSON.parse(payloadStr); } catch { return; }
+
+          if (evt && evt.type === 'chunk' && evt.delta) {
+            if (thinkingBubble && thinkingBubble.parentNode) thinkingBubble.remove();
+            if (!liveStreamContainer) {
+              liveStreamContainer = document.createElement('div');
+              liveStreamContainer.style.cssText = 'display:flex; flex-direction:column; gap:6px; align-self:flex-start; max-width:92%; width:100%;';
+              const bEl = document.createElement('div');
+              bEl.className = 'ai-chat-bubble-bot';
+              liveContentDiv = document.createElement('div');
+              bEl.appendChild(liveContentDiv);
+              liveStreamContainer.appendChild(bEl);
+              stream.appendChild(liveStreamContainer);
+            }
+            streamedText += evt.delta;
+            liveContentDiv.innerHTML = formatAiMarkdown(streamedText);
+            stream.scrollTop = stream.scrollHeight;
+          } else if (evt && evt.type === 'done' && evt.data) {
+            finalData = evt.data;
+            streamedOk = true;
+          }
+        };
+
         if (typeof ReadableStream !== 'undefined') {
+          const streamCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+          const streamTimer = streamCtrl ? setTimeout(() => { try { streamCtrl.abort(); } catch (e) {} }, 10500) : null;
           try {
             const resp = await authorizedFetch(`${API_BASE}/ai-mentor/chat/stream`, {
               method: 'POST',
@@ -16357,7 +16448,8 @@
                 message: text,
                 history: historySnapshot,
                 client_date: getLocalDateString()
-              })
+              }),
+              signal: streamCtrl ? streamCtrl.signal : undefined
             });
 
             if (resp && resp.ok && resp.body && typeof resp.body.getReader === 'function') {
@@ -16371,39 +16463,16 @@
                 sseBuffer += decoder.decode(value, { stream: true });
                 const lines = sseBuffer.split('\n');
                 sseBuffer = lines.pop() || '';
-
-                for (const rawLine of lines) {
-                  const ln = rawLine.trim();
-                  if (!ln.startsWith('data:')) continue;
-                  const payloadStr = ln.slice(5).trim();
-                  if (!payloadStr) continue;
-                  let evt = null;
-                  try { evt = JSON.parse(payloadStr); } catch { continue; }
-
-                  if (evt && evt.type === 'chunk' && evt.delta) {
-                    if (thinkingBubble && thinkingBubble.parentNode) thinkingBubble.remove();
-                    if (!liveStreamContainer) {
-                      liveStreamContainer = document.createElement('div');
-                      liveStreamContainer.style.cssText = 'display:flex; flex-direction:column; gap:6px; align-self:flex-start; max-width:92%; width:100%;';
-                      const bEl = document.createElement('div');
-                      bEl.className = 'ai-chat-bubble-bot';
-                      liveContentDiv = document.createElement('div');
-                      bEl.appendChild(liveContentDiv);
-                      liveStreamContainer.appendChild(bEl);
-                      stream.appendChild(liveStreamContainer);
-                    }
-                    streamedText += evt.delta;
-                    liveContentDiv.innerHTML = formatAiMarkdown(streamedText);
-                    stream.scrollTop = stream.scrollHeight;
-                  } else if (evt && evt.type === 'done' && evt.data) {
-                    finalData = evt.data;
-                    streamedOk = true;
-                  }
-                }
+                for (const rawLine of lines) _processSseLine(rawLine);
+              }
+              if (sseBuffer.trim()) {
+                for (const tailLine of sseBuffer.split('\n')) _processSseLine(tailLine);
               }
             }
           } catch (streamErr) {
             console.warn('AI stream fallback notice:', streamErr);
+          } finally {
+            if (streamTimer) clearTimeout(streamTimer);
           }
         }
 
